@@ -17,10 +17,23 @@ const STYLES: { value: ComicStyle; label: string; description: string }[] = [
 ];
 
 /**
+ * 컷 수(계획서 001 · 003 CM-1 「4/8/16, 8 · 16컷은 잠금 표시만」). 만들 수 있는 것은 네 컷뿐이고 서버에도 컷 수를
+ * 보내지 않는다. 8 · 16컷은 유료 이용권으로 열 자리를 보여 주는 잠금 표시다(수익모델 문서 121 4-8).
+ *
+ * **App Store에 내기 전에는 8 · 16컷 줄을 뺀다.** 결제가 없는데 잠긴 칸을 보여 주면 미완성 기능으로 읽힌다
+ * (App Store 2.1, 문서 078) — 그래서 전에는 넣지 않았다. 최종 데모(12/3)에서 수익모델을 화면으로 보이려고
+ * 2026-11-29 사용자 결정으로 넣었다(이슈 #199)
+ */
+const PANELS: { value: number; label: string; description: string; locked: boolean }[] = [
+  { value: 4, label: '네 컷', description: '꿈의 장면을 네 칸에 담아요', locked: false },
+  { value: 8, label: '여덟 컷', description: '잠김 · 이용권으로 열 예정이에요', locked: true },
+  { value: 16, label: '열여섯 컷', description: '잠김 · 이용권으로 열 예정이에요', locked: true },
+];
+
+/**
  * CM-1 만화 만들기(계획서 003 — "컷 수 → 그림체 → 만들기, 단일 흐름").
  *
- * 컷 수는 네 컷 하나라 고르게 하지 않는다. 8 · 16컷 잠금 표시는 넣지 않는다 — 결제가 없는데 잠긴 칸을
- * 보여 주면 미완성 기능으로 읽힌다(App Store 2.1, 문서 078).
+ * 컷 수는 위 `PANELS` — 네 컷만 고를 수 있다.
  * 꿈 상세에서만 들어온다(`?dreamId=`). 꿈 내용은 지금 폰에 있는 것을 복사해 보낸다(문서 081 원칙 4).
  */
 export default function ComicNew() {
@@ -107,6 +120,22 @@ export default function ComicNew() {
                 ? '꿈 내용이 비어 있어요. 내용을 적은 뒤 만들 수 있어요.'
                 : '이 꿈을 네 컷 만화로 그려요. 1~2분쯤 걸리고, 화면을 나가도 계속 만들어요.'}
           </AppText>
+        </Stack>
+
+        <Stack gap={sp[1]}>
+          <AppText size="label" weight="semibold">
+            컷 수
+          </AppText>
+          {PANELS.map((o) => (
+            <Radio
+              key={o.value}
+              selected={o.value === 4}
+              onSelect={() => {}}
+              disabled={o.locked}
+              label={o.label}
+              description={o.description}
+            />
+          ))}
         </Stack>
 
         <Stack gap={sp[1]}>
