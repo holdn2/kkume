@@ -208,45 +208,75 @@ class ComicScriptTest {
 	}
 
 	@Test
-	void 배경은_컷이_고른_번호를_쓰고_번호가_틀리면_첫_배경이다() {
+	void 배경은_컷이_고른_번호를_쓰고_번호가_틀리면_장면_문장만으로_그린다() {
 		ComicScript s = ComicScript.parse(this.json, TALKY).orElseThrow();
 		assertThat(s.scenes().get(0).setting()).startsWith("a yellow city bus");
 		// 문자열 "2" 도 받는다
 		assertThat(s.scenes().get(2).setting()).startsWith("a small bus stop on the moon");
-		// 없는 번호(7)
-		assertThat(s.scenes().get(3).setting()).startsWith("a yellow city bus");
+		// 없는 번호(7) — 첫 배경을 끼워 넣지 않는다. 모델이 다른 장소를 그리려던 컷일 수 있다
+		assertThat(s.scenes().get(3).setting()).isNull();
+		assertThat(s.panelPrompt(3, "soft")).contains("Draw the place of the scene in detail").doesNotContain("Setting,");
 	}
 
 	@Test
-	void 배경이_없으면_예전처럼_그리고_한글이면_어긋난_것이다() {
+	void 번호를_적지_않은_컷은_첫_배경이다() {
+		ComicScript s = ComicScript.parse(this.json, TALKY.replace("{\"setting\":1,\"scene\":\"At the front", "{\"scene\":\"At the front"))
+			.orElseThrow();
+		assertThat(s.scenes().get(0).setting()).startsWith("a yellow city bus");
+	}
+
+	@Test
+	void 배경이_없으면_예전처럼_그린다() {
 		ComicScript s = ComicScript.parse(this.json, GOOD).orElseThrow();
 		assertThat(s.scenes()).extracting(ComicScript.Scene::setting).containsOnlyNulls();
 		assertThat(s.panelPrompt(0, "soft")).contains("Draw the place of the scene in detail").doesNotContain("Setting,");
-
-		assertThat(ComicScript.check(this.json, TALKY.replace("pink clouds", "분홍 구름")).problem()).isEqualTo("setting_hangul");
 	}
 
-	/** 빈 항목이 끼어 있어도 번호는 원래 자리를 가리킨다. 빈 자리를 고르면 첫 배경 */
+	/** 한글 배경은 그 자리만 버린다. 어느 컷도 고르지 않은 배경 하나로 만화 전체가 실패하지 않는다(Codex 리뷰) */
+	@Test
+	void 한글이_섞인_배경은_그_자리만_버리고_대본은_받는다() {
+		ComicScript s = ComicScript.parse(this.json, TALKY.replace("silver dust", "은빛 먼지")).orElseThrow();
+		assertThat(s.scenes().get(0).setting()).startsWith("a yellow city bus");
+		// 2번 자리를 고른 3컷은 장면 문장만으로
+		assertThat(s.scenes().get(2).setting()).isNull();
+	}
+
+	/** 빈 항목이 끼어 있어도 번호는 원래 자리를 가리킨다(PR #191 리뷰) */
 	@Test
 	void 빈_배경_항목이_있어도_번호가_밀리지_않는다() {
 		String gap = TALKY.replace("\"settings\":[\"a yellow city bus", "\"settings\":[null,\"a yellow city bus");
 		ComicScript s = ComicScript.parse(this.json, gap).orElseThrow();
-		// 1번은 빈 자리 → 첫 배경(버스). 2번은 버스(원래 자리) — 달이 아니다
-		assertThat(s.scenes().get(0).setting()).startsWith("a yellow city bus");
+		// 1번은 빈 자리 → 배경 없음. 2번은 버스(원래 자리) — 달이 아니다
+		assertThat(s.scenes().get(0).setting()).isNull();
 		assertThat(s.scenes().get(2).setting()).startsWith("a yellow city bus");
 	}
 
 	@Test
-	void 정수가_아닌_번호는_첫_배경이다() {
+	void 정수가_아닌_번호는_2로_자르지_않는다() {
 		ComicScript s = ComicScript.parse(this.json, TALKY.replace("\"setting\":\"2\"", "\"setting\":2.5")).orElseThrow();
-		assertThat(s.scenes().get(2).setting()).startsWith("a yellow city bus");
+		assertThat(s.scenes().get(2).setting()).isNull();
 	}
 
 	@Test
 	void 배경은_둘까지만_쓴다() {
 		ComicScript s = ComicScript.parse(this.json, TALKY.replace("black sky\"]", "black sky\",\"a third place\"]")
 			.replace("\"setting\":7", "\"setting\":3")).orElseThrow();
-		assertThat(s.scenes().get(3).setting()).startsWith("a yellow city bus");
+		assertThat(s.scenes().get(3).setting()).isNull();
+	}
+
+	/** 같은 인물이 연달아 말하면 같은 쪽 — 컷 순서로만 번갈아 두면 두 사람 자리가 통째로 뒤집힌다(Codex 리뷰) */
+	@Test
+	void 같은_인물이_이어_말하면_같은_쪽이고_다른_인물이면_반대쪽이다() {
+		String json = TALKY.replace("\"dialogue\":\"안녕!\",\"speaker\":\"me\"", "\"dialogue\":\"출발!\",\"speaker\":\"cat\"")
+			.replace("\"dialogue\":\"또 와\",\"speaker\":\"GHOST\"", "\"dialogue\":\"고마워\",\"speaker\":\"ME\"");
+		ComicScript s = ComicScript.parse(this.json, json).orElseThrow();
+		// 1컷 CAT 왼쪽(첫 대사는 컷 순서 자리) → 2컷 CAT 또 → 왼쪽 그대로 → 4컷 ME → 반대쪽
+		assertThat(s.panels()).extracting(ComicScript.Panel::speaker).containsExactly("left", "left", null, "right");
+	}
+
+	@Test
+	void 배경_문장에_간판_글자를_쓰지_않게_한다() {
+		assertThat(ComicScript.SYSTEM).contains("No signs, written words or quotes", "time of day or weather clearly changes");
 	}
 
 	@Test
@@ -259,9 +289,10 @@ class ComicScriptTest {
 		assertThat(s.panelPrompt(1, "soft"))
 			.contains("ME is in the right half of the panel and the other characters are in the left half.");
 		assertThat(s.panelPrompt(2, "soft")).doesNotContain("half of the panel");
-		// 같은 배경을 고른 컷은 배경 문장이 글자까지 같다
-		String bg = "Setting, the same in every panel set here: a yellow city bus";
-		assertThat(s.panelPrompt(3, "soft")).contains(bg);
+		// 같은 배경(1번)을 고른 1 · 2컷은 배경 문장이 글자까지 같다
+		String bg = "Setting, the same in every panel set here: a yellow city bus flying above pink clouds at sunset, warm golden light.";
+		assertThat(s.panelPrompt(0, "soft")).contains(bg);
+		assertThat(s.panelPrompt(1, "soft")).contains(bg);
 	}
 
 	/** speaker 를 넣기 전에 만든 만화 · 글의 컷도 읽힌다 — 앱에는 null 로 가고 앱이 번갈아 둔다 */

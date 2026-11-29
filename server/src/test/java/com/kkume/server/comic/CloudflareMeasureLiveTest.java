@@ -50,10 +50,14 @@ class CloudflareMeasureLiveTest {
 				key.get("ACCOUNT_ID"), key.get("API_TOKEN"), "@cf/openai/gpt-oss-120b",
 				"@cf/black-forest-labs/flux-2-klein-4b", Duration.ofSeconds(90)));
 		Path out = Files.createDirectories(Path.of("build/measure"));
+		// 하나라도 못 그리면 끝에 실패로 알린다 — 대본 실패를 건너뛴 채 통과하면 측정이 된 줄 안다(Codex 리뷰)
+		List<String> failed = new ArrayList<>();
 
 		for (String n : System.getenv().getOrDefault("KKUME_MEASURE", "1").split(",")) {
 			String[] dream = DREAMS.get(Integer.parseInt(n.strip()) - 1);
 			String style = dream[0];
+			// 지난번 그림이 남아 이번 결과로 보이지 않게
+			Files.deleteIfExists(out.resolve(n.strip() + ".jpg"));
 			StringBuilder log = new StringBuilder();
 			double neurons = 0;
 
@@ -68,6 +72,7 @@ class CloudflareMeasureLiveTest {
 			if (script == null) {
 				Files.writeString(out.resolve(n.strip() + ".txt"), log);
 				System.out.println(n + " 대본 실패");
+				failed.add(n.strip() + " 대본");
 				continue;
 			}
 
@@ -106,12 +111,15 @@ class CloudflareMeasureLiveTest {
 			}
 			catch (RuntimeException ex) {
 				log.append("\n실패: ").append(ex.getMessage()).append('\n');
-				throw ex;
+				failed.add(n.strip() + " 그림 " + ex.getMessage());
 			}
 			finally {
 				log.append("\n뉴런 합(그린 데까지) ").append(String.format("%.1f", neurons)).append('\n');
 				Files.writeString(out.resolve(n.strip() + ".txt"), log);
 			}
+		}
+		if (!failed.isEmpty()) {
+			throw new AssertionError("못 그린 꿈: " + failed);
 		}
 	}
 }

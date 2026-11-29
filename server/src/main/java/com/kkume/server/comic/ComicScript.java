@@ -24,11 +24,11 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>배경({@code settings}, 문서 117 S3): 대본이 장소 · 시간 · 날씨 · 빛을 영어 한 문장으로 한 번 정하고(장소가 바뀌는 꿈이면
  * 둘까지), 컷은 그중 하나를 번호로 고른다. 컷 프롬프트에는 그 문장을 <b>글자 그대로</b> 넣는다 — 컷을 따로 그려 배경이 컷마다
- * 달라지던 것을 덜기 위해서다. 없으면 예전처럼 장면 문장만으로 그린다(대본을 실패시키지 않는다).
+ * 달라지던 것을 덜기 위해서다. 없거나 쓸 수 없으면 예전처럼 장면 문장만으로 그린다(대본을 실패시키지 않는다).
  *
  * <p>말하는 인물({@code speaker}, 문서 117 S2): 대본이 대사의 주인을 이름표로 적고, 서버가 그 인물을 컷의 왼쪽 · 오른쪽 중
  * 어디에 둘지 정해 그림 프롬프트에 적는다. 앱에는 그 쪽({@code "left"} · {@code "right"})만 보내 말풍선을 그쪽 위에 둔다.
- * 좌우는 모델에 맡기지 않는다 — 컷 순서로 번갈아(앱이 {@code speaker}가 없을 때 두던 자리와 같다) 정한다.
+ * 좌우는 모델에 맡기지 않는다 — {@link #side}가 정한다.
  *
  * <p>해설 말투({@link #spokenCaption})는 따로 본다. 말하듯 끝나면("~었어" · "~요") 한 번 다시 부르지만, 두 번째도 말투만
  * 어긋났으면 그대로 받는다 — 말투 때문에 만화를 못 받는 것보다 낫다(083 · 081 06장 보강).
@@ -82,7 +82,7 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 			You turn a Korean dream journal entry into a 4-panel comic script.
 			Return ONLY a JSON object, no markdown, with this shape:
 			{"cast": [{"name": "<short UPPERCASE English label, e.g. ME, CAT, GRANDMA>", "look": "<ENGLISH ONLY, no Hangul. One sentence: species or age and gender, hair or fur, and one outfit with clear colors. e.g. a young woman with long black hair in a yellow raincoat and blue jeans>"}],
-			 "settings": ["<ENGLISH ONLY, no Hangul. One sentence that fixes the place, time of day, weather, light and main colors, e.g. a narrow old market street at dusk, light rain, warm orange paper lanterns, wet grey stones>"],
+			 "settings": ["<ENGLISH ONLY, no Hangul. One sentence that fixes the place, time of day, weather, light and main colors. No signs, written words or quotes. e.g. a narrow old market street at dusk, light rain, warm orange paper lanterns, wet grey stones>"],
 			 "panels": [{"setting": <1 or 2: the number of the settings entry this panel happens in>,
 			             "scene": "<ENGLISH ONLY, no Hangul. 1-2 sentences. Say where inside the setting it happens, then what happens. No text or letters in the image>",
 			             "who": ["<cast names that appear in this panel>"],
@@ -93,7 +93,7 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 			In every "scene", refer to characters ONLY by their cast name in capitals (e.g. "In a yellow city bus above the clouds, CAT drives while ME sits in the back seat"). Never use pronouns (he, she, they, it, him, her, his, their) and never describe a character's looks inside "scene". Each sentence names who does the action.
 			"cast" looks and every "scene" are read by an image model that does not understand Korean: translate them into English even though the dream is written in Korean. A single Hangul character in "cast" or "scene" makes the whole answer invalid.
 			Keep the dream's own events; do not add new plot. Every caption is plain written-style Korean past tense ending in ~했다 / ~였다 / ~었다 (diary narration, e.g. "복도가 끝없이 길어졌다"). Never use spoken endings like ~었어, ~했어, ~요, ~어요.
-			Write one settings entry for the whole dream. Add a second entry only when the dream clearly moves to a different place, never more than 2. Panels in the same place use the same setting number, so every panel there shows the same place, time, weather and light.
+			Write one settings entry for the whole dream. Add a second entry only when the dream clearly moves to a different place or the time of day or weather clearly changes, never more than 2. Panels in the same place use the same setting number, so every panel there shows the same place, time, weather and light.
 			Only "caption" and "dialogue" are Korean.
 			Exactly 4 panels in story order.""";
 
@@ -229,7 +229,7 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 	 *
 	 * @param problem {@code empty} · {@code no_json} · {@code bad_json} · {@code no_cast} · {@code cast_name}
 	 *     · {@code cast_look} · {@code cast_hangul} · {@code panel_count} · {@code no_scene} · {@code scene_hangul}
-	 *     · {@code no_caption} · {@code setting_hangul}. 맞으면 null
+	 *     · {@code no_caption}. 맞으면 null
 	 */
 	record Checked(ComicScript script, String problem) {
 
@@ -281,7 +281,8 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 			return Checked.invalid("cast_name");
 		}
 		// 자리 번호를 지킨다 — 빈 항목을 건너뛰며 당겨 담으면 컷이 고른 번호가 다른 배경을 가리킨다(PR #191 리뷰).
-		// 빈 자리는 null 로 두고, 그 번호를 고른 컷은 첫 배경으로 물러선다
+		// 쓸 수 없는 자리(비었거나 한글)는 null 로 둔다. 대본을 실패시키지 않는다 — 어느 컷도 고르지 않은 배경 하나로
+		// 만화 전체가 실패하면 안 된다(Codex 리뷰). 그 번호를 고른 컷은 장면 문장만으로 그린다
 		List<String> settings = new ArrayList<>();
 		JsonNode settingsNode = root.path("settings");
 		if (settingsNode.isArray()) {
@@ -290,10 +291,7 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 					break;
 				}
 				String setting = text(n);
-				if (setting != null && !english(setting)) {
-					return Checked.invalid("setting_hangul");
-				}
-				settings.add(setting);
+				settings.add(setting != null && english(setting) ? setting : null);
 			}
 		}
 		JsonNode panels = root.path("panels");
@@ -301,6 +299,8 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 			return Checked.invalid("panel_count");
 		}
 		List<Scene> scenes = new ArrayList<>();
+		String lastSpeaker = null;
+		String lastSide = null;
 		for (JsonNode p : panels) {
 			String scene = text(p.path("scene"));
 			String caption = text(p.path("caption"));
@@ -316,8 +316,11 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 			String dialogue = text(p.path("dialogue"));
 			List<String> who = who(p.path("who"), scene, cast);
 			String speaker = dialogue == null ? null : speaker(text(p.path("speaker")), who);
-			// 좌우는 컷 순서로 번갈아 — 대사 없는 컷도 차례를 센다. 앱의 기본 자리와 같아, 그림이 따르지 않아도 지금보다 나빠지지 않는다
-			String side = speaker == null ? null : scenes.size() % 2 == 0 ? LEFT : RIGHT;
+			String side = speaker == null ? null : side(speaker, lastSpeaker, lastSide, scenes.size());
+			if (side != null) {
+				lastSpeaker = speaker;
+				lastSide = side;
+			}
 			scenes.add(new Scene(scene, who, cut(caption, MAX_CAPTION), dialogue == null ? null : cut(dialogue, MAX_DIALOGUE),
 					setting(p.path("setting"), settings), speaker, side));
 		}
@@ -360,18 +363,36 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 	}
 
 	/**
-	 * 컷이 고른 배경. 번호가 없거나 틀리거나 빈 자리를 가리키면 첫 배경(비어 있지 않은 첫 자리)을 쓴다. 배경이 하나도
-	 * 없으면 null. 번호는 정수만 받는다 — {@code 2.5}를 잘라 2로 읽으면 틀린 번호가 다른 배경을 고른다(PR #191 리뷰)
+	 * 말하는 인물을 둘 쪽. 모델에 맡기지 않는다. 첫 대사는 컷 순서 자리(앱이 {@code speaker} 없이 두던 자리)에 두고,
+	 * <b>같은 인물이 이어 말하면 같은 쪽</b>, 다른 인물이면 반대쪽에 둔다 — 컷 순서로만 번갈아 두면 같은 사람이 두 컷 연달아
+	 * 말할 때 두 사람의 자리가 통째로 뒤집힌다(Codex 리뷰).
+	 */
+	private static String side(String speaker, String lastSpeaker, String lastSide, int index) {
+		if (lastSide == null) {
+			return index % 2 == 0 ? LEFT : RIGHT;
+		}
+		if (speaker.equals(lastSpeaker)) {
+			return lastSide;
+		}
+		return lastSide.equals(LEFT) ? RIGHT : LEFT;
+	}
+
+	/**
+	 * 컷이 고른 배경.
+	 * <ul>
+	 * <li>번호를 적지 않았으면 첫 배경(쓸 수 있는 첫 자리)
+	 * <li>있는 자리를 고르면 그 배경
+	 * <li>그 밖(범위 밖 · 정수가 아님 · 쓸 수 없는 자리)이면 null — 장면 문장만으로 그린다. 첫 배경을 끼워 넣으면 모델이
+	 *     세 번째 장소를 쓰려던 컷에 엉뚱한 장소가 들어간다(Codex 리뷰). {@code 2.5}를 2로 자르지 않는다(PR #191 리뷰)
+	 * </ul>
 	 */
 	private static String setting(JsonNode chosen, List<String> settings) {
-		String first = settings.stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
-		if (first == null) {
-			return null;
+		if (chosen.isMissingNode() || chosen.isNull()) {
+			return settings.stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
 		}
 		int n = chosen.isIntegralNumber() && chosen.canConvertToInt() ? chosen.asInt()
 				: chosen.isString() ? parseInt(chosen.asString().strip()) : 0;
-		String picked = n >= 1 && n <= settings.size() ? settings.get(n - 1) : null;
-		return picked != null ? picked : first;
+		return n >= 1 && n <= settings.size() ? settings.get(n - 1) : null;
 	}
 
 	private static int parseInt(String s) {
