@@ -226,6 +226,22 @@ class ComicScriptTest {
 		assertThat(ComicScript.check(this.json, TALKY.replace("pink clouds", "분홍 구름")).problem()).isEqualTo("setting_hangul");
 	}
 
+	/** 빈 항목이 끼어 있어도 번호는 원래 자리를 가리킨다. 빈 자리를 고르면 첫 배경 */
+	@Test
+	void 빈_배경_항목이_있어도_번호가_밀리지_않는다() {
+		String gap = TALKY.replace("\"settings\":[\"a yellow city bus", "\"settings\":[null,\"a yellow city bus");
+		ComicScript s = ComicScript.parse(this.json, gap).orElseThrow();
+		// 1번은 빈 자리 → 첫 배경(버스). 2번은 버스(원래 자리) — 달이 아니다
+		assertThat(s.scenes().get(0).setting()).startsWith("a yellow city bus");
+		assertThat(s.scenes().get(2).setting()).startsWith("a yellow city bus");
+	}
+
+	@Test
+	void 정수가_아닌_번호는_첫_배경이다() {
+		ComicScript s = ComicScript.parse(this.json, TALKY.replace("\"setting\":\"2\"", "\"setting\":2.5")).orElseThrow();
+		assertThat(s.scenes().get(2).setting()).startsWith("a yellow city bus");
+	}
+
 	@Test
 	void 배경은_둘까지만_쓴다() {
 		ComicScript s = ComicScript.parse(this.json, TALKY.replace("black sky\"]", "black sky\",\"a third place\"]")

@@ -71,6 +71,8 @@ class CloudflareMeasureLiveTest {
 				continue;
 			}
 
+			// 그림이 도중에 실패해도(검열 두 번 등) 대본 · 그린 컷 프롬프트는 남긴다(PR #191 리뷰)
+			try {
 			int people = script.cast().size();
 			ComicAi.Reply<byte[]> lineup = ai.draw(script.lineupPrompt(style), people > 1 ? 1024 : 512, 512, List.of());
 			neurons += ComicPricing.neurons(lineup.usage().usd()).doubleValue();
@@ -100,9 +102,16 @@ class CloudflareMeasureLiveTest {
 				cells.add(cell.value());
 			}
 			Files.write(out.resolve(n.strip() + ".jpg"), ComicImages.grid(cells));
-			log.append("\n뉴런 합 ").append(String.format("%.1f", neurons)).append('\n');
-			Files.writeString(out.resolve(n.strip() + ".txt"), log);
 			System.out.println(n + " 완료 " + String.format("%.1f", neurons) + "뉴런");
+			}
+			catch (RuntimeException ex) {
+				log.append("\n실패: ").append(ex.getMessage()).append('\n');
+				throw ex;
+			}
+			finally {
+				log.append("\n뉴런 합(그린 데까지) ").append(String.format("%.1f", neurons)).append('\n');
+				Files.writeString(out.resolve(n.strip() + ".txt"), log);
+			}
 		}
 	}
 }

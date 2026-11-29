@@ -280,15 +280,17 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 		if (!cast.get(0).name().equals(DREAMER)) {
 			return Checked.invalid("cast_name");
 		}
+		// 자리 번호를 지킨다 — 빈 항목을 건너뛰며 당겨 담으면 컷이 고른 번호가 다른 배경을 가리킨다(PR #191 리뷰).
+		// 빈 자리는 null 로 두고, 그 번호를 고른 컷은 첫 배경으로 물러선다
 		List<String> settings = new ArrayList<>();
 		JsonNode settingsNode = root.path("settings");
 		if (settingsNode.isArray()) {
 			for (JsonNode n : settingsNode) {
-				String setting = text(n);
-				if (setting == null || settings.size() == MAX_SETTINGS) {
-					continue;
+				if (settings.size() == MAX_SETTINGS) {
+					break;
 				}
-				if (!english(setting)) {
+				String setting = text(n);
+				if (setting != null && !english(setting)) {
 					return Checked.invalid("setting_hangul");
 				}
 				settings.add(setting);
@@ -357,13 +359,19 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 		return who.size() == 1 ? who.get(0) : null;
 	}
 
-	/** 컷이 고른 배경. 번호가 없거나 틀리면 첫 배경을 쓴다. 배경이 하나도 없으면 null */
+	/**
+	 * 컷이 고른 배경. 번호가 없거나 틀리거나 빈 자리를 가리키면 첫 배경(비어 있지 않은 첫 자리)을 쓴다. 배경이 하나도
+	 * 없으면 null. 번호는 정수만 받는다 — {@code 2.5}를 잘라 2로 읽으면 틀린 번호가 다른 배경을 고른다(PR #191 리뷰)
+	 */
 	private static String setting(JsonNode chosen, List<String> settings) {
-		if (settings.isEmpty()) {
+		String first = settings.stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
+		if (first == null) {
 			return null;
 		}
-		int n = chosen.isNumber() ? chosen.asInt() : chosen.isString() ? parseInt(chosen.asString().strip()) : 0;
-		return n >= 1 && n <= settings.size() ? settings.get(n - 1) : settings.get(0);
+		int n = chosen.isIntegralNumber() && chosen.canConvertToInt() ? chosen.asInt()
+				: chosen.isString() ? parseInt(chosen.asString().strip()) : 0;
+		String picked = n >= 1 && n <= settings.size() ? settings.get(n - 1) : null;
+		return picked != null ? picked : first;
 	}
 
 	private static int parseInt(String s) {
