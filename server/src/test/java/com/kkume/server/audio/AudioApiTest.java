@@ -639,4 +639,80 @@ class AudioApiTest {
 		assertThat(this.storage.has(fresh)).isTrue();
 		assertThat(this.storage.has(attached)).isTrue();
 	}
+
+	// ---------------------------------------------------------------- 내려받기(문서 117 S4b)
+
+	private ResultActions download(String token, String id) throws Exception {
+		return this.mockMvc.perform(get("/api/dreams/" + id + "/audio").header("Authorization", "Bearer " + token));
+	}
+
+	@Test
+	void 내려받기는_이_기록의_파일을_서명하고_형식과_크기를_준다() throws Exception {
+		String id = pushDream(this.token, 60_000, null);
+		String key = uploadAndComplete(id);
+
+		String r = json(download(this.token, id).andExpect(status().isOk()));
+		assertThat(JsonPath.<String>read(r, "$.downloadUrl")).contains(key).contains("fake-get");
+		assertThat(JsonPath.<String>read(r, "$.format")).isEqualTo("m4a");
+		assertThat(JsonPath.<Integer>read(r, "$.bytes")).isEqualTo(1_000_000);
+		assertThat(JsonPath.<String>read(r, "$.expiresAt")).isNotBlank();
+	}
+
+	@Test
+	void 받아쓰기_녹음은_wav로_알려_준다() throws Exception {
+		String id = pushDream(this.token, 60_000, null);
+		String key = JsonPath.read(json(uploadAs(this.token, id, "wav").andExpect(status().isOk())), "$.key");
+		this.storage.put(key, 2_000);
+		complete(this.token, id, key).andExpect(status().isOk());
+
+		String r = json(download(this.token, id).andExpect(status().isOk()));
+		assertThat(JsonPath.<String>read(r, "$.format")).isEqualTo("wav");
+		assertThat(JsonPath.<Integer>read(r, "$.bytes")).isEqualTo(2_000);
+	}
+
+	@Test
+	void 녹음이_올라가지_않은_기록은_no_audio다() throws Exception {
+		String id = pushDream(this.token, 60_000, null);
+		ResultActions r = download(this.token, id).andExpect(status().isNotFound());
+		assertThat(JsonPath.<String>read(json(r), "$.code")).isEqualTo("no_audio");
+	}
+
+	/** 남의 기록 · 없는 기록은 같은 답이다 — 다른 사람의 기록 id 가 있는지 떠볼 수 없게 */
+	@Test
+	void 남의_기록과_없는_기록은_똑같이_dream_not_found다() throws Exception {
+		String id = pushDream(this.token, 60_000, null);
+		uploadAndComplete(id);
+		String other = newAccount();
+
+		ResultActions theirs = download(other, id).andExpect(status().isNotFound());
+		assertThat(JsonPath.<String>read(json(theirs), "$.code")).isEqualTo("dream_not_found");
+		ResultActions missing = download(this.token, newId()).andExpect(status().isNotFound());
+		assertThat(JsonPath.<String>read(json(missing), "$.code")).isEqualTo("dream_not_found");
+	}
+
+	@Test
+	void 지운_기록은_dream_deleted다() throws Exception {
+		String id = pushDream(this.token, 60_000, null);
+		uploadAndComplete(id);
+		pushDeletedAt(this.token, id, Instant.parse("2026-09-18T00:00:00Z"), "2026-09-18T00:00:00.000Z");
+
+		ResultActions r = download(this.token, id).andExpect(status().isConflict());
+		assertThat(JsonPath.<String>read(json(r), "$.code")).isEqualTo("dream_deleted");
+	}
+
+	/** 기록에는 적혀 있는데 파일이 없으면 서명하지 않는다 — 서명만 주면 앱은 S3 의 403 을 받아 까닭을 모른다 */
+	@Test
+	void 파일이_없어졌으면_audio_missing이다() throws Exception {
+		String id = pushDream(this.token, 60_000, null);
+		String key = uploadAndComplete(id);
+		this.storage.delete(key);
+
+		ResultActions r = download(this.token, id).andExpect(status().isNotFound());
+		assertThat(JsonPath.<String>read(json(r), "$.code")).isEqualTo("audio_missing");
+	}
+
+	@Test
+	void 내려받기도_토큰이_없으면_401이다() throws Exception {
+		this.mockMvc.perform(get("/api/dreams/" + newId() + "/audio")).andExpect(status().isUnauthorized());
+	}
 }

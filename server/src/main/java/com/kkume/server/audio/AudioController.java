@@ -36,6 +36,12 @@ public class AudioController {
 				request == null ? null : request.bytes());
 	}
 
+	/** 내려받기 주소(문서 117 S4b). 새 기기에서 녹음을 되받는다 */
+	@GetMapping("/audio")
+	public AudioService.DownloadTicket download(@AuthenticationPrincipal Jwt jwt, @PathVariable String id) {
+		return this.audio.download(user(jwt), id);
+	}
+
 	/** ④ 다 올렸다. 같은 요청을 두 번 보내도 된다 */
 	@PostMapping("/audio/complete")
 	public SttStatusResponse complete(@AuthenticationPrincipal Jwt jwt, @PathVariable String id,

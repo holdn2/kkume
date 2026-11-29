@@ -22,7 +22,7 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 class S3AudioStorageTest {
 
 	private final AudioProperties properties = new AudioProperties("kkume-audio-test", "ap-southeast-2",
-			26_214_400L, Duration.ofMinutes(15));
+			26_214_400L, Duration.ofMinutes(15), Duration.ofMinutes(15));
 
 	private S3AudioStorage storage() {
 		StaticCredentialsProvider creds = StaticCredentialsProvider.create(AwsBasicCredentials.create("AKIAFAKE", "fake"));
@@ -49,6 +49,26 @@ class S3AudioStorageTest {
 		URI url = URI.create(storage().presignUpload("audio/u1/d1/abc.wav", "audio/wav", 1234L).url());
 		// 다른 크기로 올리면 S3 가 서명이 맞지 않는다고 거절한다(문서 105 R3)
 		assertThat(url.getQuery()).contains("X-Amz-SignedHeaders=content-length;content-type;host");
+	}
+
+	@Test
+	void 내려받기_URL은_GET_서명이고_15분이다() {
+		AudioStorage.Download download = storage().presignDownload("audio/u1/d1/abc.m4a");
+		URI url = URI.create(download.url());
+
+		assertThat(url.getHost()).isEqualTo("kkume-audio-test.s3.ap-southeast-2.amazonaws.com");
+		assertThat(url.getPath()).isEqualTo("/audio/u1/d1/abc.m4a");
+		assertThat(url.getQuery()).contains("X-Amz-Expires=900");
+		// 앱은 헤더 없이 받는다 — host 말고 서명에 든 헤더가 없어야 한다
+		assertThat(url.getQuery()).contains("X-Amz-SignedHeaders=host");
+	}
+
+	@Test
+	void 저장_위치에서_키를_되찾고_다른_버킷이면_비어_있다() {
+		assertThat(storage().keyOf("s3://kkume-audio-test/audio/u1/d1/abc.m4a")).contains("audio/u1/d1/abc.m4a");
+		assertThat(storage().keyOf("s3://other-bucket/audio/u1/d1/abc.m4a")).isEmpty();
+		assertThat(storage().keyOf("s3://kkume-audio-test/")).isEmpty();
+		assertThat(storage().keyOf(null)).isEmpty();
 	}
 
 	@Test

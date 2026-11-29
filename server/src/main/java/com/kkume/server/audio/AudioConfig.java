@@ -44,6 +44,16 @@ class AudioConfig {
 			throw unavailable();
 		}
 
+		@Override
+		public Download presignDownload(String key) {
+			throw unavailable();
+		}
+
+		@Override
+		public java.util.Optional<String> keyOf(String location) {
+			throw unavailable();
+		}
+
 		/** 버킷이 없으면 올라간 것도 없다. 정리 작업이 여기서 멈추지 않게 */
 		@Override
 		public java.util.List<Stored> list(String prefix) {

@@ -3,6 +3,7 @@ package com.kkume.server.audio;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalLong;
 
 import software.amazon.awssdk.services.s3.S3Client;
@@ -10,6 +11,7 @@ import software.amazon.awssdk.services.s3.model.Delete;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
@@ -18,6 +20,8 @@ import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
@@ -57,6 +61,22 @@ class S3AudioStorage implements AudioStorage {
 		// host 는 URL 에 들어 있어 앱이 따로 붙일 필요가 없다. 앱에 넘길 것은 Content-Type 하나다
 		return new Ticket(signed.url().toString(), Map.of("Content-Type", contentType),
 				signed.expiration());
+	}
+
+	@Override
+	public Download presignDownload(String key) {
+		PresignedGetObjectRequest signed = this.presigner.presignGetObject(GetObjectPresignRequest.builder()
+			.signatureDuration(this.properties.downloadTtl())
+			.getObjectRequest(GetObjectRequest.builder().bucket(this.properties.bucket()).key(key).build())
+			.build());
+		return new Download(signed.url().toString(), signed.expiration());
+	}
+
+	@Override
+	public Optional<String> keyOf(String location) {
+		String prefix = location("");
+		return location != null && location.startsWith(prefix) && location.length() > prefix.length()
+				? Optional.of(location.substring(prefix.length())) : Optional.empty();
 	}
 
 	@Override

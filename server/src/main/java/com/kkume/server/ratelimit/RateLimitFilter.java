@@ -50,6 +50,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
 			new Rule("block", null, "/api/community/blocks/*", null, 30),
 			new Rule("sync", "POST", "/api/sync/dreams", null, 30),
 			new Rule("upload", "POST", "/api/dreams/*/audio/**", null, 30),
+			// 새 기기에서 녹음을 되받는다(문서 117 S4b). 기록이 많으면 몰려 오므로 올리기보다 넉넉히
+			new Rule("download", "GET", "/api/dreams/*/audio", null, 60),
 			new Rule("comic", "POST", "/api/comics", null, 10),
 			new Rule("all", null, "/api/**", null, 300));
 
