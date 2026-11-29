@@ -52,7 +52,29 @@ public class FakeAudioStorage implements AudioStorage {
 	}
 
 	@Override
+	public Download presignDownload(String key) {
+		return new Download("https://fake-bucket.example/" + key + "?X-Amz-Signature=fake-get", Instant.now().plusSeconds(900));
+	}
+
+	@Override
+	public java.util.Optional<String> keyOf(String location) {
+		String prefix = location("");
+		return location != null && location.startsWith(prefix) && location.length() > prefix.length()
+				? java.util.Optional.of(location.substring(prefix.length())) : java.util.Optional.empty();
+	}
+
+	private volatile boolean failReads;
+
+	/** 다음 {@link #sizeOf}부터 S3 가 안 되는 것처럼 던진다 */
+	public void failReads(boolean fail) {
+		this.failReads = fail;
+	}
+
+	@Override
 	public OptionalLong sizeOf(String key) {
+		if (this.failReads) {
+			throw new IllegalStateException("가짜 S3 실패");
+		}
 		Long size = this.objects.get(key);
 		return size == null ? OptionalLong.empty() : OptionalLong.of(size);
 	}

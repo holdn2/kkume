@@ -3,6 +3,7 @@ package com.kkume.server.audio;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalLong;
 
 /**
@@ -20,6 +21,15 @@ public interface AudioStorage {
 	 *     앱의 업로드 함수가 파일 크기로 {@code Content-Length}를 붙이므로 {@code headers}에는 넣지 않는다
 	 */
 	Ticket presignUpload(String key, String contentType, Long contentLength);
+
+	/**
+	 * 앱이 파일을 GET 할 URL. 새 기기에서 로그인했을 때 서버에 올라간 녹음을 되받는 데 쓴다(문서 117 S4b).
+	 * 수명은 {@code kkume.audio.download-ttl}이다
+	 */
+	Download presignDownload(String key);
+
+	/** {@link #location}의 역. 이 저장소가 적은 위치가 아니면 비어 있다 */
+	Optional<String> keyOf(String location);
 
 	/** {@code prefix}로 시작하는 파일과 올라간 시각 */
 	List<Stored> list(String prefix);
@@ -39,6 +49,9 @@ public interface AudioStorage {
 	String location(String key);
 
 	record Ticket(String url, Map<String, String> headers, Instant expiresAt) {
+	}
+
+	record Download(String url, Instant expiresAt) {
 	}
 
 	record Stored(String key, Instant lastModified) {

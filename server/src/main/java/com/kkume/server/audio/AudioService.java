@@ -172,6 +172,47 @@ public class AudioService {
 		});
 	}
 
+	/**
+	 * 녹음을 내려받을 주소(문서 117 S4b). 새 기기에서 로그인하면 서버에 올라간 녹음을 되받는다 — 받기 응답의
+	 * {@code audioUrl}은 저장 위치일 뿐 내려받을 수 있는 주소가 아니다.
+	 *
+	 * <p>파일이 정말 있는지 S3 에 한 번 묻는다. 기록에는 적혀 있는데 파일이 없으면(손으로 지움 등) 서명만 주면 앱은
+	 * S3 의 403 을 받아 원인을 알 수 없다. 그 크기를 함께 주어 앱이 다 받았는지 맞춰 볼 수 있게 한다.
+	 */
+	public DownloadTicket download(UUID userId, String dreamId) {
+		Dream dream = this.transactions.execute(status -> owned(userId, this.dreams.findById(dreamId).orElse(null)));
+		notDeleted(dream);
+		withAudio(dream);
+		// 이 기록의 경로 · complete 가 받는 키 모양(UUID.m4a|wav)이 아니면 내주지 않는다. audio_url 은 서버만 쓰지만,
+		// 남의 파일이나 모양 밖 파일을 서명하는 길을 아예 두지 않는다 — 모양 밖이면 확장자도 믿을 수 없다(Codex 리뷰)
+		String prefix = prefix(userId, dreamId);
+		String key = this.storage.keyOf(dream.getAudioUrl())
+			.filter(k -> k.startsWith(prefix) && RANDOM_PART.matcher(k.substring(prefix.length())).matches())
+			.orElseThrow(AudioService::audioMissing);
+		OptionalLong size;
+		AudioStorage.Download signed;
+		try {
+			size = this.storage.sizeOf(key);
+			if (size.isEmpty()) {
+				throw audioMissing();
+			}
+			signed = this.storage.presignDownload(key);
+		}
+		catch (AudioApiException ex) {
+			throw ex;
+		}
+		catch (RuntimeException ex) {
+			// S3 가 잠깐 안 되거나 서명할 자격증명을 못 얻은 것. 앱이 다시 해 볼 수 있게 500 이 아니라 503 으로(Codex 리뷰)
+			throw new AudioApiException(HttpStatus.SERVICE_UNAVAILABLE, "audio_unavailable", "녹음 저장소에 잠시 닿지 못했어요. 잠시 뒤 다시 해 주세요");
+		}
+		AudioFormat format = key.endsWith(AudioFormat.WAV.extension()) ? AudioFormat.WAV : AudioFormat.M4A;
+		return new DownloadTicket(signed.url(), format.code(), size.getAsLong(), signed.expiresAt());
+	}
+
+	private static AudioApiException audioMissing() {
+		return new AudioApiException(HttpStatus.NOT_FOUND, "audio_missing", "녹음 파일을 찾지 못했어요");
+	}
+
 	/** 실패한 변환을 다시 줄 세운다 */
 	public String retry(UUID userId, String dreamId) {
 		return this.transactions.execute(status -> {
@@ -232,6 +273,15 @@ public class AudioService {
 
 	public record UploadTicket(String uploadUrl, String method, Map<String, String> headers, String key,
 			Instant expiresAt) {
+	}
+
+	/**
+	 * @param downloadUrl 서명된 GET 주소. 헤더 없이 그대로 받는다
+	 * @param format {@code "m4a"} · {@code "wav"} — 기기에 저장할 확장자
+	 * @param bytes 파일 크기. 받은 크기와 맞춰 본다
+	 * @param expiresAt 이 시각이 지나면 주소가 듣지 않는다. 그때는 다시 묻는다
+	 */
+	public record DownloadTicket(String downloadUrl, String format, long bytes, Instant expiresAt) {
 	}
 
 	public record SttView(String status, String text, String error, int attempts, Instant updatedAt) {

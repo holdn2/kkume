@@ -245,6 +245,7 @@ POST /api/sync/dreams
 ⑤ 서버가 변환                                 (끝나면 기록의 updated_at 이 올라 받기에 다시 내려온다)
 ⑦ GET  /api/dreams/{id}/stt                  → { status, text, error, attempts, updatedAt }
    POST /api/dreams/{id}/stt/retry           → failed 일 때만 pending 으로
+⑧ GET  /api/dreams/{id}/audio                → { downloadUrl, format, bytes, expiresAt }   새 기기에서 녹음 되받기(문서 117 S4b)
 ```
 
 **서버는 `text` 와 `clientUpdatedAt` 을 쓰지 않는다.** 변환 원문은 ⑦의 `text` 로만 주고,
@@ -263,6 +264,11 @@ POST /api/sync/dreams
 - **⑦의 원문은 서버에 남는다.** 합치기 전에 폰을 잃어도 새 폰에서 다시 받는다
 - 서버는 실패하면 스스로 3번까지 다시 시도하고, 그 동안 ⑦은 `pending` 이다. 파일 한도 25MB · 자동 재시도 3번은 **가안**이다.
   25MB 는 m4a(128kbps)로 약 26분, WAV(16kHz · 16bit · mono)로 약 13분이다
+- **⑧은 새 기기에서 녹음을 되받는 자리다.** `downloadUrl` 은 15분짜리 서명된 GET 이라 헤더 없이 그대로 받는다.
+  주소를 저장하지 않는다 — 받을 때마다 다시 묻는다. `format` 은 기기에 둘 확장자(`m4a` · `wav`), `bytes` 는
+  받은 크기와 맞춰 볼 값이다. 서버가 S3 에 파일이 정말 있는지 먼저 보고, 없으면 서명하지 않는다(`audio_missing`).
+  1분에 60번까지다(HEAD 포함) — 기록이 많으면 앱이 나눠 받는다. 서명은 서버의 임시 자격증명으로 하므로
+  `expiresAt` 전에 S3 가 403 으로 거절할 수 있다. 그때는 ⑧을 다시 물어 새 주소로 받는다
 - **올린 뒤 지운 기록은 변환하지 않는다.** 작업은 줄에 그대로 남고, 앱이 되살리면(`deletedAt: null` 로 올리면)
   그때 잡혀 변환된다. S3 의 파일도 남는다 — 앱이 "나중에 되살릴 수 있다"고 안내하는 경로라서다.
   변환 도중에 지운 것은 끝까지 간다(이미 쓴 비용이다). 변환 서비스를 붙이는 날 쌓인 작업을 돌릴 때도 같다
@@ -271,15 +277,16 @@ POST /api/sync/dreams
 | --- | --- | --- |
 | `404 dream_not_found` | 서버에 그 기록이 없음 — 동기화 전이거나 남의 기록 | 다음 동기화 뒤에 다시 |
 | `409 recording_unfinished` | 서버의 `durationMs` 가 비어 있음 | 올리지 않는다 |
-| `409 dream_deleted` | 지운 기록 — ② · ④ · 재시도 모두 | 올리지 않는다 |
+| `409 dream_deleted` | 지운 기록 — ② · ④ · ⑧ · 재시도 모두 | 올리지 않는다(⑧이면 받지 않는다) |
 | `409 audio_exists` | 이미 다른 파일로 끝난 기록 | 올라간 것으로 본다 |
 | `400 unsupported_format` | ②의 `format` 이 `m4a` · `wav` 가 아님 | 앱 버그 |
 | `400 key_mismatch` | ④의 `key` 가 이 기록의 것이 아님 | 앱 버그 |
 | `422 upload_missing` | ④를 받았는데 파일이 없음 | ②부터 다시 |
 | `413 audio_too_large` | 25MB 초과. 서버가 지운다 | 다시 보내도 같다. 폰 원본은 남는다 |
-| `404 no_audio` | ⑦ · 재시도인데 올라간 오디오가 없음 | STT 대상이 아니다 |
+| `404 no_audio` | ⑦ · ⑧ · 재시도인데 올라간 오디오가 없음 | STT 대상이 아니다 · ⑧이면 받을 녹음이 없다 |
+| `404 audio_missing` | ⑧인데 기록에 적힌 파일이 저장소에 없음 | 받지 않는다. 다시 물어도 같다 |
 | `409 already_done` | 끝난 변환을 다시 하라고 함 | 하지 않는다 |
-| `503 audio_unavailable` | 버킷이 설정되지 않은 서버(로컬 등) | — |
+| `503 audio_unavailable` | 버킷이 설정되지 않은 서버(로컬 등) · ⑧에서 S3 가 잠깐 안 됨 | ⑧이면 잠시 뒤 다시 |
 
 `404 dream_not_found` 는 남의 기록에도 같은 답을 준다. 동기화의 `not_owned` 와 일부러 다르다 —
 여기는 기록 하나를 경로로 가리키는 자리라, 구분해 주면 그 id 가 있는지 떠볼 수 있다.
