@@ -1,4 +1,4 @@
-import { HStack, Image, Link, Text, VStack } from '@expo/ui/swift-ui';
+import { HStack, Image, Link, Text, VStack, ZStack } from '@expo/ui/swift-ui';
 import { font, frame } from '@expo/ui/swift-ui/modifiers';
 import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 
@@ -14,6 +14,9 @@ import { createWidget, type WidgetEnvironment } from 'expo-widgets';
  *
  * 기호는 SF Symbol로 그린다. 잠금화면은 `widgetRenderingMode`가 `vibrant`라
  * **어차피 단색으로 렌더되므로** 색을 지정하지 않는다 — 지정해도 시스템이 덮는다.
+ *
+ * 기호마다 오른쪽 위에 작은 초승달(`moon.fill`)을 얹어 꾸메 위젯임을 표시한다(이슈 #193, 시안 문서 119).
+ * 그림 파일 없이 SF Symbol만 겹치므로 빌드가 필요 없다 — 모양은 `updateSnapshot`으로 넘어간다.
  *
  * ---
  *
@@ -32,7 +35,14 @@ const RecordBoth = (_props: object, _environment: WidgetEnvironment) => {
         modifiers={[frame({ maxWidth: Infinity, maxHeight: Infinity })]}
       >
         <VStack spacing={2}>
-          <Image systemName="mic.fill" size={18} />
+          <ZStack alignment="topTrailing" modifiers={[frame({ width: 26, height: 22 })]}>
+            <Image
+              systemName="mic.fill"
+              size={17}
+              modifiers={[frame({ maxWidth: Infinity, maxHeight: Infinity, alignment: 'bottomLeading' })]}
+            />
+            <Image systemName="moon.fill" size={8} />
+          </ZStack>
           <Text modifiers={[font({ size: 11, weight: 'medium' })]}>말하기</Text>
         </VStack>
       </Link>
@@ -41,7 +51,14 @@ const RecordBoth = (_props: object, _environment: WidgetEnvironment) => {
         modifiers={[frame({ maxWidth: Infinity, maxHeight: Infinity })]}
       >
         <VStack spacing={2}>
-          <Image systemName="square.and.pencil" size={18} />
+          <ZStack alignment="topTrailing" modifiers={[frame({ width: 26, height: 22 })]}>
+            <Image
+              systemName="square.and.pencil"
+              size={17}
+              modifiers={[frame({ maxWidth: Infinity, maxHeight: Infinity, alignment: 'bottomLeading' })]}
+            />
+            <Image systemName="moon.fill" size={8} />
+          </ZStack>
           <Text modifiers={[font({ size: 11, weight: 'medium' })]}>적기</Text>
         </VStack>
       </Link>
