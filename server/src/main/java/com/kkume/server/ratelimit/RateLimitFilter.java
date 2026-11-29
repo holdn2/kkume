@@ -51,7 +51,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
 			new Rule("sync", "POST", "/api/sync/dreams", null, 30),
 			new Rule("upload", "POST", "/api/dreams/*/audio/**", null, 30),
 			// 새 기기에서 녹음을 되받는다(문서 117 S4b). 기록이 많으면 몰려 오므로 올리기보다 넉넉히
-			new Rule("download", "GET", "/api/dreams/*/audio", null, 60),
+			// 방법을 가리지 않는다 — MVC 는 HEAD 도 같은 처리기로 보내 S3 조회 · 서명이 돈다(Codex 리뷰). 이 경로는 GET 하나뿐이다
+			new Rule("download", null, "/api/dreams/*/audio", null, 60),
 			new Rule("comic", "POST", "/api/comics", null, 10),
 			new Rule("all", null, "/api/**", null, 300));
 

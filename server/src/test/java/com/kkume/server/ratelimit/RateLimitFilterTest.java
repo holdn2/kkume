@@ -89,6 +89,19 @@ class RateLimitFilterTest {
 		assertThat(response.getContentAsString()).contains("\"code\":\"too_many_requests\"", "잠시 뒤 다시 해 주세요");
 	}
 
+	/** 녹음 내려받기(문서 117 S4b)는 1분 60번. HEAD 도 같은 처리기로 가므로 함께 센다. 올리기와는 따로 센다 */
+	@Test
+	void 녹음_내려받기는_HEAD까지_1분_60번이고_올리기와_따로_센다() throws Exception {
+		as("00000000-0000-0000-0000-0000000000d1");
+		for (int i = 0; i < 59; i++) {
+			assertThat(send("GET", "/api/dreams/d1/audio", "2.2.2.2", null)).isEqualTo(200);
+		}
+		assertThat(send("HEAD", "/api/dreams/d1/audio", "2.2.2.2", null)).isEqualTo(200);
+		assertThat(send("GET", "/api/dreams/d2/audio", "2.2.2.2", null)).isEqualTo(429);
+		// 올리기 자리(audio/upload)는 내려받기 칸을 쓰지 않는다
+		assertThat(send("POST", "/api/dreams/d1/audio/upload", "2.2.2.2", null)).isEqualTo(200);
+	}
+
 	@Test
 	void 검색은_q_가_있을_때만_센다() throws Exception {
 		for (int i = 0; i < 30; i++) {

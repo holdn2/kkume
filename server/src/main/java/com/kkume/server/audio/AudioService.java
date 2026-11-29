@@ -183,16 +183,29 @@ public class AudioService {
 		Dream dream = this.transactions.execute(status -> owned(userId, this.dreams.findById(dreamId).orElse(null)));
 		notDeleted(dream);
 		withAudio(dream);
-		// 이 기록의 경로가 아니면 내주지 않는다. audio_url 은 서버만 쓰지만, 남의 파일을 서명하는 길을 아예 두지 않는다
+		// 이 기록의 경로 · complete 가 받는 키 모양(UUID.m4a|wav)이 아니면 내주지 않는다. audio_url 은 서버만 쓰지만,
+		// 남의 파일이나 모양 밖 파일을 서명하는 길을 아예 두지 않는다 — 모양 밖이면 확장자도 믿을 수 없다(Codex 리뷰)
+		String prefix = prefix(userId, dreamId);
 		String key = this.storage.keyOf(dream.getAudioUrl())
-			.filter(k -> k.startsWith(prefix(userId, dreamId)))
+			.filter(k -> k.startsWith(prefix) && RANDOM_PART.matcher(k.substring(prefix.length())).matches())
 			.orElseThrow(AudioService::audioMissing);
-		OptionalLong size = this.storage.sizeOf(key);
-		if (size.isEmpty()) {
-			throw audioMissing();
+		OptionalLong size;
+		AudioStorage.Download signed;
+		try {
+			size = this.storage.sizeOf(key);
+			if (size.isEmpty()) {
+				throw audioMissing();
+			}
+			signed = this.storage.presignDownload(key);
+		}
+		catch (AudioApiException ex) {
+			throw ex;
+		}
+		catch (RuntimeException ex) {
+			// S3 가 잠깐 안 되거나 서명할 자격증명을 못 얻은 것. 앱이 다시 해 볼 수 있게 500 이 아니라 503 으로(Codex 리뷰)
+			throw new AudioApiException(HttpStatus.SERVICE_UNAVAILABLE, "audio_unavailable", "녹음 저장소에 잠시 닿지 못했어요. 잠시 뒤 다시 해 주세요");
 		}
 		AudioFormat format = key.endsWith(AudioFormat.WAV.extension()) ? AudioFormat.WAV : AudioFormat.M4A;
-		AudioStorage.Download signed = this.storage.presignDownload(key);
 		return new DownloadTicket(signed.url(), format.code(), size.getAsLong(), signed.expiresAt());
 	}
 

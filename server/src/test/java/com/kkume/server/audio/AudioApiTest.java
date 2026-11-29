@@ -711,6 +711,38 @@ class AudioApiTest {
 		assertThat(JsonPath.<String>read(json(r), "$.code")).isEqualTo("audio_missing");
 	}
 
+	/** S3 가 잠깐 안 되면 500 이 아니라 503 — 앱이 다시 해 볼 수 있다 */
+	@Test
+	void 저장소가_안_되면_503_audio_unavailable이다() throws Exception {
+		String id = pushDream(this.token, 60_000, null);
+		uploadAndComplete(id);
+		this.storage.failReads(true);
+		try {
+			ResultActions r = download(this.token, id).andExpect(status().isServiceUnavailable());
+			assertThat(JsonPath.<String>read(json(r), "$.code")).isEqualTo("audio_unavailable");
+		}
+		finally {
+			this.storage.failReads(false);
+		}
+	}
+
+	/** complete 가 받는 키 모양(UUID.m4a|wav)이 아니면 서명하지 않는다 — 확장자도 믿을 수 없다 */
+	@Test
+	void 키_모양이_다르면_서명하지_않는다() throws Exception {
+		String id = pushDream(this.token, 60_000, null);
+		Dream dream = this.dreams.findById(id).orElseThrow();
+		String odd = AudioService.prefix(dream.getUserId(), id) + "odd.mp3";
+		this.storage.put(odd, 1_000);
+		this.transactions.executeWithoutResult(s -> {
+			Dream d = this.dreams.findById(id).orElseThrow();
+			d.attachAudio(this.storage.location(odd), Instant.now());
+			this.dreams.save(d);
+		});
+
+		ResultActions r = download(this.token, id).andExpect(status().isNotFound());
+		assertThat(JsonPath.<String>read(json(r), "$.code")).isEqualTo("audio_missing");
+	}
+
 	@Test
 	void 내려받기도_토큰이_없으면_401이다() throws Exception {
 		this.mockMvc.perform(get("/api/dreams/" + newId() + "/audio")).andExpect(status().isUnauthorized());
