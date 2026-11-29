@@ -2,8 +2,11 @@ package com.kkume.server.comic;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 /** 대본 검사(문서 081 06장 "서버가 검사할 것") · 인물 방식 D(문서 100 2장) */
@@ -142,7 +145,8 @@ class ComicScriptTest {
 	void 대본_프롬프트는_인물을_이름표로만_부르고_대명사를_막는다() {
 		assertThat(ComicScript.SYSTEM).contains("The first cast member is the dreamer and is always named ME",
 				"at most 4 cast members", "refer to characters ONLY by their cast name in capitals",
-				"Never use pronouns", "Start with the place");
+				"Never use pronouns", "Say where inside the setting", "\"settings\"", "\"speaker\"",
+				"never more than 2");
 	}
 
 	@Test
@@ -168,5 +172,89 @@ class ComicScriptTest {
 	void 제목이_있으면_본문_앞에_붙인다() {
 		assertThat(ComicScript.userMessage("제목", "본문")).isEqualTo("제목\n\n본문");
 		assertThat(ComicScript.userMessage(" ", "본문")).isEqualTo("본문");
+	}
+
+	// ---------------------------------------------------------------- 말하는 인물 · 배경(문서 117 S2 · S3)
+
+	/** 컷마다 대사를 넣은 대본. 2컷은 인물이 둘이고 말하는 인물을 적었다 */
+	private static final String TALKY = """
+			{"cast":[{"name":"ME","look":"a girl in a yellow raincoat"},{"name":"CAT","look":"a big orange cat in a blue cap"}],
+			 "settings":["a yellow city bus flying above pink clouds at sunset, warm golden light","a small bus stop on the moon at night, silver dust, black sky"],
+			 "panels":[
+			  {"setting":1,"scene":"At the front of the bus, CAT drives.","who":["CAT"],"caption":"고양이가 버스를 몰았다","dialogue":"출발합니다"},
+			  {"setting":1,"scene":"In the back seat, ME waves while CAT looks back.","who":["ME","CAT"],"caption":"고양이가 뒤를 돌아봤다","dialogue":"안녕!","speaker":"me"},
+			  {"setting":"2","scene":"At the bus stop, ME steps off.","who":["ME"],"caption":"달에 내렸다","dialogue":null,"speaker":"ME"},
+			  {"setting":7,"scene":"At the door, CAT gives ME a ticket.","who":["ME","CAT"],"caption":"표를 받았다","dialogue":"또 와","speaker":"GHOST"}]}""";
+
+	@Test
+	void 대사의_주인은_그_컷_인물이어야_하고_좌우는_컷_순서로_번갈아_정한다() {
+		ComicScript s = ComicScript.parse(this.json, TALKY).orElseThrow();
+		// 1컷: 말하는 인물을 적지 않았지만 컷에 하나뿐이다 → CAT, 첫 컷이라 왼쪽
+		assertThat(s.scenes().get(0).speaker()).isEqualTo("CAT");
+		// 2컷: 소문자로 적어도 이름표로 맞춘다, 두 번째 컷이라 오른쪽
+		assertThat(s.scenes().get(1).speaker()).isEqualTo("ME");
+		// 3컷: 대사가 없으면 적어 둔 인물이 있어도 없다
+		assertThat(s.scenes().get(2).speaker()).isNull();
+		// 4컷: 컷에 없는 인물이면 모른다고 본다 — 대본은 받는다
+		assertThat(s.scenes().get(3).speaker()).isNull();
+		assertThat(s.panels()).extracting(ComicScript.Panel::speaker).containsExactly("left", "right", null, null);
+	}
+
+	@Test
+	void 인물이_여럿인데_말하는_인물을_적지_않으면_정하지_않는다() {
+		// GOOD 의 4컷은 ME · PUPPY 둘이고 speaker 가 없다. 2컷은 ME 혼자라 ME
+		ComicScript s = ComicScript.parse(this.json, GOOD).orElseThrow();
+		assertThat(s.panels()).extracting(ComicScript.Panel::speaker).containsExactly(null, "right", null, null);
+	}
+
+	@Test
+	void 배경은_컷이_고른_번호를_쓰고_번호가_틀리면_첫_배경이다() {
+		ComicScript s = ComicScript.parse(this.json, TALKY).orElseThrow();
+		assertThat(s.scenes().get(0).setting()).startsWith("a yellow city bus");
+		// 문자열 "2" 도 받는다
+		assertThat(s.scenes().get(2).setting()).startsWith("a small bus stop on the moon");
+		// 없는 번호(7)
+		assertThat(s.scenes().get(3).setting()).startsWith("a yellow city bus");
+	}
+
+	@Test
+	void 배경이_없으면_예전처럼_그리고_한글이면_어긋난_것이다() {
+		ComicScript s = ComicScript.parse(this.json, GOOD).orElseThrow();
+		assertThat(s.scenes()).extracting(ComicScript.Scene::setting).containsOnlyNulls();
+		assertThat(s.panelPrompt(0, "soft")).contains("Draw the place of the scene in detail").doesNotContain("Setting,");
+
+		assertThat(ComicScript.check(this.json, TALKY.replace("pink clouds", "분홍 구름")).problem()).isEqualTo("setting_hangul");
+	}
+
+	@Test
+	void 배경은_둘까지만_쓴다() {
+		ComicScript s = ComicScript.parse(this.json, TALKY.replace("black sky\"]", "black sky\",\"a third place\"]")
+			.replace("\"setting\":7", "\"setting\":3")).orElseThrow();
+		assertThat(s.scenes().get(3).setting()).startsWith("a yellow city bus");
+	}
+
+	@Test
+	void 컷_프롬프트에_말하는_인물의_쪽과_배경_문장을_그대로_넣는다() {
+		ComicScript s = ComicScript.parse(this.json, TALKY).orElseThrow();
+		assertThat(s.panelPrompt(0, "soft")).contains("CAT is in the left half of the panel.",
+				"Setting, the same in every panel set here: a yellow city bus flying above pink clouds at sunset, warm golden light.",
+				"Draw this setting in detail as the background.")
+			.doesNotContain("Draw the place of the scene");
+		assertThat(s.panelPrompt(1, "soft"))
+			.contains("ME is in the right half of the panel and the other characters are in the left half.");
+		assertThat(s.panelPrompt(2, "soft")).doesNotContain("half of the panel");
+		// 같은 배경을 고른 컷은 배경 문장이 글자까지 같다
+		String bg = "Setting, the same in every panel set here: a yellow city bus";
+		assertThat(s.panelPrompt(3, "soft")).contains(bg);
+	}
+
+	/** speaker 를 넣기 전에 만든 만화 · 글의 컷도 읽힌다 — 앱에는 null 로 가고 앱이 번갈아 둔다 */
+	@Test
+	void 예전에_저장한_컷은_speaker_없이_읽힌다() {
+		List<ComicScript.Panel> old = this.json.readValue("[{\"caption\":\"해설\",\"dialogue\":\"대사\"}]",
+				new TypeReference<List<ComicScript.Panel>>() {
+				});
+		assertThat(old.get(0).speaker()).isNull();
+		assertThat(old.get(0).dialogue()).isEqualTo("대사");
 	}
 }

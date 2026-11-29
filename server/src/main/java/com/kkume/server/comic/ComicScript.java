@@ -22,6 +22,14 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>검사: 컷이 정확히 4개인지, 인물 · 장면이 영어인지(그림 모델은 한국어를 읽지 못한다), 첫 인물이 꿈꾼 사람 {@code ME}인지.
  * 해설 30자 · 대사 20자를 넘으면 자른다. 어기면 한 번 다시 부르고, 두 번째도 어기면 실패다.
  *
+ * <p>배경({@code settings}, 문서 117 S3): 대본이 장소 · 시간 · 날씨 · 빛을 영어 한 문장으로 한 번 정하고(장소가 바뀌는 꿈이면
+ * 둘까지), 컷은 그중 하나를 번호로 고른다. 컷 프롬프트에는 그 문장을 <b>글자 그대로</b> 넣는다 — 컷을 따로 그려 배경이 컷마다
+ * 달라지던 것을 덜기 위해서다. 없으면 예전처럼 장면 문장만으로 그린다(대본을 실패시키지 않는다).
+ *
+ * <p>말하는 인물({@code speaker}, 문서 117 S2): 대본이 대사의 주인을 이름표로 적고, 서버가 그 인물을 컷의 왼쪽 · 오른쪽 중
+ * 어디에 둘지 정해 그림 프롬프트에 적는다. 앱에는 그 쪽({@code "left"} · {@code "right"})만 보내 말풍선을 그쪽 위에 둔다.
+ * 좌우는 모델에 맡기지 않는다 — 컷 순서로 번갈아(앱이 {@code speaker}가 없을 때 두던 자리와 같다) 정한다.
+ *
  * <p>해설 말투({@link #spokenCaption})는 따로 본다. 말하듯 끝나면("~었어" · "~요") 한 번 다시 부르지만, 두 번째도 말투만
  * 어긋났으면 그대로 받는다 — 말투 때문에 만화를 못 받는 것보다 낫다(083 · 081 06장 보강).
  */
@@ -39,30 +47,53 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 
 	static final int MAX_DIALOGUE = 20;
 
+	/** 배경 수 상한. 꿈 하나에 장소가 둘을 넘게 바뀌면 앞의 둘만 쓴다 */
+	static final int MAX_SETTINGS = 2;
+
+	static final String LEFT = "left";
+
+	static final String RIGHT = "right";
+
 	/** 인물 하나. {@code name}은 대문자 이름표, {@code look}은 영어 생김새 한 문장 */
 	public record Member(String name, String look) {
 	}
 
-	/** 컷 하나. {@code who}는 이 컷에 나오는 이름표(인물 순서) */
-	public record Scene(String scene, List<String> who, String caption, String dialogue) {
+	/**
+	 * 컷 하나. {@code who}는 이 컷에 나오는 이름표(인물 순서).
+	 *
+	 * @param setting 이 컷의 배경 문장(영어). 대본이 정하지 않았으면 null
+	 * @param speaker 대사를 하는 인물의 이름표. 대사가 없거나 누구인지 모르면 null
+	 * @param side {@code speaker}를 둘 쪽 — {@link #LEFT} · {@link #RIGHT}. {@code speaker}가 없으면 null
+	 */
+	public record Scene(String scene, List<String> who, String caption, String dialogue, String setting, String speaker,
+			String side) {
 	}
 
-	/** 앱에 보내는 컷. 그림 위에 얹는다 */
-	public record Panel(String caption, String dialogue) {
+	/**
+	 * 앱에 보내는 컷. 그림 위에 얹는다.
+	 *
+	 * @param speaker 말풍선을 둘 쪽 {@code "left"} · {@code "right"}(문서 117 S2). 대사가 없거나 정하지 못했으면 null —
+	 *     앱은 컷 순서로 번갈아 둔다. 이름표가 아니라 쪽을 보낸다
+	 */
+	public record Panel(String caption, String dialogue, String speaker) {
 	}
 
 	static final String SYSTEM = """
 			You turn a Korean dream journal entry into a 4-panel comic script.
 			Return ONLY a JSON object, no markdown, with this shape:
 			{"cast": [{"name": "<short UPPERCASE English label, e.g. ME, CAT, GRANDMA>", "look": "<ENGLISH ONLY, no Hangul. One sentence: species or age and gender, hair or fur, and one outfit with clear colors. e.g. a young woman with long black hair in a yellow raincoat and blue jeans>"}],
-			 "panels": [{"scene": "<ENGLISH ONLY, no Hangul. 1-2 sentences. Start with the place and describe it, then what happens. No text or letters in the image>",
+			 "settings": ["<ENGLISH ONLY, no Hangul. One sentence that fixes the place, time of day, weather, light and main colors, e.g. a narrow old market street at dusk, light rain, warm orange paper lanterns, wet grey stones>"],
+			 "panels": [{"setting": <1 or 2: the number of the settings entry this panel happens in>,
+			             "scene": "<ENGLISH ONLY, no Hangul. 1-2 sentences. Say where inside the setting it happens, then what happens. No text or letters in the image>",
 			             "who": ["<cast names that appear in this panel>"],
 			             "caption": "<Korean narration, max 30 characters>",
-			             "dialogue": "<Korean line a character says, max 20 characters, or null>"}]}
+			             "dialogue": "<Korean line a character says, max 20 characters, or null>",
+			             "speaker": "<cast name of the one who says the dialogue, one of this panel's who, or null when dialogue is null>"}]}
 			The first cast member is the dreamer and is always named ME. Add every other person or animal that appears, at most 4 cast members in total. Every cast member must look clearly different from the others.
 			In every "scene", refer to characters ONLY by their cast name in capitals (e.g. "In a yellow city bus above the clouds, CAT drives while ME sits in the back seat"). Never use pronouns (he, she, they, it, him, her, his, their) and never describe a character's looks inside "scene". Each sentence names who does the action.
 			"cast" looks and every "scene" are read by an image model that does not understand Korean: translate them into English even though the dream is written in Korean. A single Hangul character in "cast" or "scene" makes the whole answer invalid.
 			Keep the dream's own events; do not add new plot. Every caption is plain written-style Korean past tense ending in ~했다 / ~였다 / ~었다 (diary narration, e.g. "복도가 끝없이 길어졌다"). Never use spoken endings like ~었어, ~했어, ~요, ~어요.
+			Write one settings entry for the whole dream. Add a second entry only when the dream clearly moves to a different place, never more than 2. Panels in the same place use the same setting number, so every panel there shows the same place, time, weather and light.
 			Only "caption" and "dialogue" are Korean.
 			Exactly 4 panels in story order.""";
 
@@ -139,7 +170,19 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 			lines.add("Draw each character exactly like their own reference image; never give one character's face, hair, fur,"
 					+ " clothes or colors to another, and draw each character only once.");
 		}
-		lines.add("Draw the place of the scene in detail as the background.");
+		if (s.side() != null) {
+			String other = s.side().equals(LEFT) ? RIGHT : LEFT;
+			lines.add(s.who().size() == 1 ? s.speaker() + " is in the " + s.side() + " half of the panel."
+					: s.speaker() + " is in the " + s.side() + " half of the panel and the other characters are in the "
+							+ other + " half.");
+		}
+		if (s.setting() != null) {
+			lines.add("Setting, the same in every panel set here: " + s.setting() + ".");
+			lines.add("Draw this setting in detail as the background.");
+		}
+		else {
+			lines.add("Draw the place of the scene in detail as the background.");
+		}
 		lines.add("Art style: " + styleText(style) + ".");
 		lines.add("Scene: " + s.scene());
 		lines.add(NO_TEXT_REMINDER);
@@ -168,7 +211,7 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 	}
 
 	List<Panel> panels() {
-		return this.scenes.stream().map(s -> new Panel(s.caption(), s.dialogue())).toList();
+		return this.scenes.stream().map(s -> new Panel(s.caption(), s.dialogue(), s.side())).toList();
 	}
 
 	/**
@@ -186,7 +229,7 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 	 *
 	 * @param problem {@code empty} · {@code no_json} · {@code bad_json} · {@code no_cast} · {@code cast_name}
 	 *     · {@code cast_look} · {@code cast_hangul} · {@code panel_count} · {@code no_scene} · {@code scene_hangul}
-	 *     · {@code no_caption}. 맞으면 null
+	 *     · {@code no_caption} · {@code setting_hangul}. 맞으면 null
 	 */
 	record Checked(ComicScript script, String problem) {
 
@@ -237,6 +280,20 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 		if (!cast.get(0).name().equals(DREAMER)) {
 			return Checked.invalid("cast_name");
 		}
+		List<String> settings = new ArrayList<>();
+		JsonNode settingsNode = root.path("settings");
+		if (settingsNode.isArray()) {
+			for (JsonNode n : settingsNode) {
+				String setting = text(n);
+				if (setting == null || settings.size() == MAX_SETTINGS) {
+					continue;
+				}
+				if (!english(setting)) {
+					return Checked.invalid("setting_hangul");
+				}
+				settings.add(setting);
+			}
+		}
 		JsonNode panels = root.path("panels");
 		if (!panels.isArray() || panels.size() != PANELS) {
 			return Checked.invalid("panel_count");
@@ -255,8 +312,12 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 				return Checked.invalid("no_caption");
 			}
 			String dialogue = text(p.path("dialogue"));
-			scenes.add(new Scene(scene, who(p.path("who"), scene, cast), cut(caption, MAX_CAPTION),
-					dialogue == null ? null : cut(dialogue, MAX_DIALOGUE)));
+			List<String> who = who(p.path("who"), scene, cast);
+			String speaker = dialogue == null ? null : speaker(text(p.path("speaker")), who);
+			// 좌우는 컷 순서로 번갈아 — 대사 없는 컷도 차례를 센다. 앱의 기본 자리와 같아, 그림이 따르지 않아도 지금보다 나빠지지 않는다
+			String side = speaker == null ? null : scenes.size() % 2 == 0 ? LEFT : RIGHT;
+			scenes.add(new Scene(scene, who, cut(caption, MAX_CAPTION), dialogue == null ? null : cut(dialogue, MAX_DIALOGUE),
+					setting(p.path("setting"), settings), speaker, side));
 		}
 		return new Checked(new ComicScript(List.copyOf(cast), List.copyOf(scenes)), null);
 	}
@@ -282,6 +343,36 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 			}
 		}
 		return List.copyOf(out);
+	}
+
+	/**
+	 * 대사의 주인. 이 컷에 나오는 인물이어야 한다 — 아니면 모른다고 본다(대본을 실패시키지 않는다). 대본이 적지 않았어도
+	 * 컷에 인물이 하나뿐이면 그 인물이다.
+	 */
+	private static String speaker(String said, List<String> who) {
+		if (said != null) {
+			String name = said.toUpperCase(Locale.ROOT);
+			return who.contains(name) ? name : null;
+		}
+		return who.size() == 1 ? who.get(0) : null;
+	}
+
+	/** 컷이 고른 배경. 번호가 없거나 틀리면 첫 배경을 쓴다. 배경이 하나도 없으면 null */
+	private static String setting(JsonNode chosen, List<String> settings) {
+		if (settings.isEmpty()) {
+			return null;
+		}
+		int n = chosen.isNumber() ? chosen.asInt() : chosen.isString() ? parseInt(chosen.asString().strip()) : 0;
+		return n >= 1 && n <= settings.size() ? settings.get(n - 1) : settings.get(0);
+	}
+
+	private static int parseInt(String s) {
+		try {
+			return Integer.parseInt(s);
+		}
+		catch (NumberFormatException ex) {
+			return 0;
+		}
 	}
 
 	/** 비었거나 문자열이 아니면 null. 모델이 "null" 이라는 글자를 쓰는 일이 있어 그것도 없음으로 본다 */
