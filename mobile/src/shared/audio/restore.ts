@@ -57,6 +57,8 @@ export function restoreRecording(dreamId: string): Promise<string> {
   const running = inFlight.get(dreamId);
   if (running) return running;
   const job = (async () => {
+    // 첫 줄에서 한 번 넘긴다 — 곧바로 실패하면 `finally`(지우기)가 아래 `set`보다 먼저 돌아 실패한 약속이 남는다
+    await Promise.resolve();
     try {
       const fs = nativeRestoreFs();
       if (!fs) throw new RestoreError('이 빌드에서는 녹음을 받을 수 없어요.');
