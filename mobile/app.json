@@ -10,7 +10,7 @@
     "ios": {
       "bundleIdentifier": "com.holdn2.kkume",
       "supportsTablet": false,
-      "icon": "./assets/expo.icon",
+      "icon": "./assets/images/icon.png",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSMicrophoneUsageDescription": "일어난 직후 꿈을 녹음해 남기려고 마이크를 써요."
@@ -46,7 +46,7 @@
         {
           "backgroundColor": "#000000",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 120
         }
       ],
       "expo-audio",
