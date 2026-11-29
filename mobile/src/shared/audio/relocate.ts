@@ -48,8 +48,9 @@ export type RelocateReport = {
   other: number;
 };
 
-/** expo-audio 가 녹음 파일을 만드는 하위 폴더 이름(`AudioUtils.swift`) */
-const SUBDIR = 'ExpoAudio/';
+/** expo-audio 가 녹음 파일을 만드는 하위 폴더 이름(`AudioUtils.swift`). 새 기기에서 되받은 녹음도 여기에 둔다(`restore.ts`) */
+export const RECORDINGS_SUBDIR = 'ExpoAudio/';
+const SUBDIR = RECORDINGS_SUBDIR;
 
 const basename = (p: string) => p.slice(p.lastIndexOf('/') + 1);
 

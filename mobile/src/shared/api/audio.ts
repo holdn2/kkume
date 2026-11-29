@@ -66,6 +66,26 @@ export function completeUpload(token: string, dreamId: string, key: string) {
   });
 }
 
+/** 새 기기에서 녹음 되받기(서버 #190 · 문서 120). 기기에 둘 확장자 */
+export type DownloadFormat = 'm4a' | 'wav';
+
+export type AudioDownload = {
+  /** 서명된 GET(15분). **헤더 없이** 그대로 받는다. 저장하지 않는다 — 받을 때마다 다시 묻는다 */
+  downloadUrl: string;
+  format: DownloadFormat;
+  /** 받은 파일 크기와 맞춰 본다 */
+  bytes: number;
+  expiresAt: string;
+};
+
+/**
+ * 오류: `404 dream_not_found` · `409 dream_deleted` · `404 no_audio`(올린 녹음 없음) · `404 audio_missing`(저장소에
+ * 파일이 없음) · `503 audio_unavailable`(잠시 뒤) · `429 too_many_requests`(1분 60번)
+ */
+export function getAudioDownload(token: string, dreamId: string) {
+  return request<AudioDownload>(path(dreamId, '/audio'), { token });
+}
+
 export function fetchStt(token: string, dreamId: string) {
   return request<SttView>(path(dreamId, '/stt'), { token });
 }

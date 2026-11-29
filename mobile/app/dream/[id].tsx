@@ -2,11 +2,12 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { errorText } from '@shared/api/client';
-import { Badge, Button, DeleteLink, EmptyCard, ErrorCard, Header, Input, Loading, Row, Screen, Sheet, showToast, Stack } from '@components';
+import { Badge, Button, Card, DeleteLink, EmptyCard, ErrorCard, Header, Input, Loading, Row, Screen, Sheet, showToast, Stack } from '@components';
 import { COMIC_ENABLED, useComicsForDream } from '@features/comic';
 import { useMe, usePostForDream, useRefetchOnFocus } from '@features/community';
 import { PlayerBar } from '@features/log/PlayerBar';
 import { MAX_TEXT_LENGTH, MAX_TITLE_LENGTH } from '@shared/api/sync';
+import { restoreRecording } from '@shared/audio/restore';
 import { useBack } from '@shared/back';
 import { dateTime } from '@shared/date';
 import { getDreamRepo, nowIso, type Dream } from '@shared/db';
@@ -131,6 +132,21 @@ export default function DreamDetail() {
   // 어떤 길로 나가든(쓸어 넘기기 · 탭 이동 포함) 화면이 내려갈 때 한 번 더 — 저장소는 화면 밖에서도 돈다
   useEffect(() => () => void flush().catch(() => {}), [flush]);
 
+  // 새 기기에서 녹음 되받기(이슈 #197). 다른 기기에서 올린 녹음은 기록만 내려오고 파일은 없다
+  const [restoring, setRestoring] = useState(false);
+  const restore = () => {
+    if (!dream || restoring) return;
+    setRestoring(true);
+    void restoreRecording(dream.id)
+      .then((audioPath) => {
+        // 경로만 바뀐다 — 고치던 제목 · 본문은 따로 들고 있어 건드리지 않는다
+        setDream((cur) => (cur ? { ...cur, audioPath } : cur));
+        showToast('녹음을 받았어요.', 'neutral');
+      })
+      .catch((e) => showToast(errorText(e)))
+      .finally(() => setRestoring(false));
+  };
+
   const review = () => {
     save({ title: title.trim() || null, text, reviewedAt: nowIso() })
       .then((d) => {
@@ -230,7 +246,21 @@ export default function DreamDetail() {
         {/* 읽어 보고 → 이상하면 들어 보고 → 확인함. 그 순서대로 놓는다.
             STT가 붙는 6주차에는 이 자리가 더 맞는다 — 틀린 텍스트를 고치려고
             원본을 찾는 흐름이 곧 "확인"이기 때문이다 (절대 규칙 2) */}
-        {!!dream.audioPath && <PlayerBar uri={dream.audioPath} durationMs={dream.durationMs} />}
+        {dream.audioPath ? (
+          <PlayerBar uri={dream.audioPath} durationMs={dream.durationMs} />
+        ) : (
+          // 서버에는 녹음이 있는데 이 기기에는 파일이 없다 — 새 폰에서 로그인한 경우(이슈 #197, 문서 117 S4b)
+          !!dream.audioUploadedAt && (
+            <Card>
+              <Stack gap={sp[2]}>
+                <AppText size="caption" color={c.fgMuted}>
+                  이 기기에는 녹음 파일이 없어요. 서버에 올려 둔 원본을 받을 수 있어요.
+                </AppText>
+                <Button label="녹음 받기" size="sm" variant="secondary" loading={restoring} onPress={restore} />
+              </Stack>
+            </Card>
+          )
+        )}
 
         <Stack gap={sp[2]}>
           {unread && <Button label="확인함으로 표시" onPress={review} />}
