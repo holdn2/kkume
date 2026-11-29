@@ -1,7 +1,8 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 
-import { Badge, Button, Card, Header, Row, Screen, Stack } from '@components';
+import { Badge, Button, Card, Header, Row, Screen, showToast, Stack } from '@components';
+import { seedDemoDreams } from '@features/demo/seed';
 import { audioBackend, mmss, probeAudioUpload } from '@shared/audio';
 import { formatRecordingFacts, inspectRecordings } from '@shared/audio/inspect';
 import { repairRecordingPaths } from '@shared/audio/paths';
@@ -325,6 +326,21 @@ export default function DiagScreen() {
             어차피 업로드가 붙으면 올라갈 파일이고, 지우는 자리는 서버에도 아직 없다 */}
         <Button label="오디오 업로드 확인" size="sm" variant="secondary" onPress={doUpload} />
         <Button label="녹음 점검" size="sm" variant="secondary" onPress={doInspect} />
+        {/* 최종 데모 준비(이슈 #201) — 실제 사용 기록이 아니다. 데모에서 시연용이라고 밝힌다. 한 번만 들어간다 */}
+        <Button
+          label="시연용 기록 넣기"
+          size="sm"
+          variant="secondary"
+          onPress={() =>
+            void getDreamRepo()
+              .then((repo) => seedDemoDreams(repo))
+              .then((n) => {
+                showToast(n > 0 ? `시연용 기록 ${n}건을 넣었어요.` : '이미 넣었어요.', 'neutral');
+                refresh();
+              })
+              .catch((e) => showToast(String(e)))
+          }
+        />
         <Button label="새로고침" size="sm" variant="ghost" onPress={refresh} />
       </Stack>
 
