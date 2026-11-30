@@ -335,7 +335,7 @@ export default function DiagScreen() {
             void getDreamRepo()
               .then((repo) => seedDemoDreams(repo))
               .then((n) => {
-                showToast(n > 0 ? `시연용 기록 ${n}건을 넣었어요.` : '이미 넣었어요.', 'neutral');
+                showToast(`시연용 기록 ${n}건을 넣었어요.`, 'neutral');
                 refresh();
               })
               .catch((e) => showToast(String(e)))
