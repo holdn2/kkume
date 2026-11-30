@@ -78,7 +78,18 @@ export const SEED_DREAMS: SeedDream[] = [
   },
 ];
 
-/** 한 번 넣었는가 — 두 번 눌러 같은 기록이 두 벌 생기지 않게. 값은 넣은 시각 */
+/**
+ * 다시 누를 때 채우는 짧은 기록 — 마지막으로 넣은 날 다음 날부터 오늘까지 하루 한 건(이슈 #203).
+ * 지금 넣고 리허설 만화를 만든 뒤, 12/2에 다시 눌러 데모 날까지 연속 기록일을 잇는다
+ */
+export const TOPUP_DREAMS: { title: string | null; text: string }[] = [
+  { title: '구름 위 운동장', text: '학교 운동장이 구름 위에 떠 있었다. 공을 차면 천천히 떠올라 돌아오지 않았다.' },
+  { title: null, text: '오래된 엘리베이터가 층마다 다른 계절에 멈췄다. 겨울 층에서 내렸다.' },
+  { title: '기차 안의 정원', text: '기차 한 칸이 통째로 정원이었다. 창밖은 밤인데 안은 햇빛이 들었다.' },
+  { title: null, text: '친구와 우산을 같이 썼는데 우산 안에서만 눈이 내렸다.' },
+];
+
+/** 넣었는가 · 언제까지 넣었는가 — 같은 날 다시 눌러 두 벌이 생기지 않게. 값은 마지막으로 넣은 시각 */
 export const SEED_SETTING = 'demo_seed_at';
 
 /** 그날 그 시각(기기 시간대)을 ISO로 */
@@ -91,12 +102,33 @@ export function seedTime(d: SeedDream, now: Date): string {
   return t.toISOString();
 }
 
-/** 넣은 수를 돌려준다. 이미 넣었으면 0 */
+/** 기기 시간대의 날짜 차이(자정 기준) */
+function daysBetween(from: Date, to: Date): number {
+  const a = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+  const b = new Date(to.getFullYear(), to.getMonth(), to.getDate());
+  return Math.round((b.getTime() - a.getTime()) / 86_400_000);
+}
+
+/** 넣은 수를 돌려준다. 같은 날 이미 넣었으면 0 */
 export async function seedDemoDreams(
   repo: Pick<DreamRepo, 'create' | 'update' | 'getSetting' | 'setSetting'>,
   now: Date = new Date(),
 ): Promise<number> {
-  if (await repo.getSetting(SEED_SETTING)) return 0;
+  const last = await repo.getSetting(SEED_SETTING);
+  if (last) {
+    // 다시 누름 — 빠진 날만 하루 한 건. 오늘 것은 미확인으로 둔다(낮 확인 알림 · 미확인 표시 재료)
+    const gap = daysBetween(new Date(last), now);
+    if (gap <= 0) return 0;
+    for (let i = 0; i < gap; i++) {
+      const daysAgo = gap - 1 - i;
+      const pick = TOPUP_DREAMS[i % TOPUP_DREAMS.length];
+      const at = seedTime({ daysAgo, hour: 6, minute: 30 + i * 7, title: pick.title, text: pick.text, reviewed: daysAgo > 0 }, now);
+      const created = await repo.create({ recordedAt: at, title: pick.title, text: pick.text });
+      if (daysAgo > 0) await repo.update(created.id, { reviewedAt: at });
+    }
+    await repo.setSetting(SEED_SETTING, now.toISOString());
+    return gap;
+  }
   let n = 0;
   for (const d of SEED_DREAMS) {
     const at = seedTime(d, now);

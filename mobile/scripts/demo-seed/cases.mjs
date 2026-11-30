@@ -45,8 +45,30 @@ const cases = [
     },
   },
   {
+    key: 'D6',
+    title: '11/30에 넣고 12/2에 다시 누르면 12/1 · 12/2만 채운다 — 데모 날 어제까지 8일 연속',
+    run: async () => {
+      const repo = fakeRepo();
+      await seedDemoDreams(repo, new Date(2026, 10, 30, 14, 0, 0));
+      const more = await seedDemoDreams(repo, new Date(2026, 11, 2, 18, 0, 0));
+      const demo = recordStats(repo.rows.map((r) => r.recordedAt), new Date(2026, 11, 3, 16, 30, 0));
+      return { got: [more, repo.rows.length, demo.streak], want: [2, 12, 8] };
+    },
+  },
+  {
+    key: 'D7',
+    title: '채운 것 중 다시 누른 날 것만 미확인 — 어제 것은 확인함',
+    run: async () => {
+      const repo = fakeRepo();
+      await seedDemoDreams(repo, new Date(2026, 10, 30, 14, 0, 0));
+      await seedDemoDreams(repo, new Date(2026, 11, 2, 18, 0, 0));
+      const added = repo.rows.slice(10);
+      return { got: added.map((r) => !!r.reviewedAt), want: [true, false] };
+    },
+  },
+  {
     key: 'D2',
-    title: '두 번 눌러도 한 벌만 들어간다',
+    title: '같은 날 두 번 눌러도 한 벌만 들어간다',
     run: async () => {
       const repo = fakeRepo();
       await seedDemoDreams(repo, NOW);
