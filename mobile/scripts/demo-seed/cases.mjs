@@ -1,12 +1,11 @@
 /**
- * 시연용 꿈 기록(`seedDemoDreams`, 이슈 #201). 저장소는 메모리로 흉내 낸다.
+ * 시연용 꿈 기록(`seedDemoDreams`, 이슈 #201 · #205). 저장소는 메모리로 흉내 낸다.
  */
 import { SEED_DREAMS, seedDemoDreams } from '@features/demo/seed';
 import { recordStats } from '@features/log/stats';
 
 function fakeRepo() {
   const rows = [];
-  const settings = new Map();
   let n = 0;
   return {
     rows,
@@ -20,12 +19,6 @@ function fakeRepo() {
       Object.assign(r, patch);
       return r;
     },
-    async getSetting(k) {
-      return settings.get(k) ?? null;
-    },
-    async setSetting(k, v) {
-      settings.set(k, v);
-    },
   };
 }
 
@@ -35,45 +28,23 @@ const NOW = new Date(2026, 11, 2, 18, 0, 0);
 const cases = [
   {
     key: 'D1',
-    title: '열 건을 넣고, 누른 날까지 6일 연속 — 다음 날(데모)에도 어제부터 6일로 이어진다',
+    title: '20건을 넣고, 누른 날까지 7일 연속 — 다음 날(데모)에도 어제부터 7일로 이어진다',
     run: async () => {
       const repo = fakeRepo();
       const n = await seedDemoDreams(repo, NOW);
       const s = recordStats(repo.rows.map((r) => r.recordedAt), NOW);
       const next = recordStats(repo.rows.map((r) => r.recordedAt), new Date(2026, 11, 3, 16, 30, 0));
-      return { got: [n, s.total, s.streak, next.streak], want: [SEED_DREAMS.length, 10, 6, 6] };
-    },
-  },
-  {
-    key: 'D6',
-    title: '11/30에 넣고 12/2에 다시 누르면 12/1 · 12/2만 채운다 — 데모 날 어제까지 8일 연속',
-    run: async () => {
-      const repo = fakeRepo();
-      await seedDemoDreams(repo, new Date(2026, 10, 30, 14, 0, 0));
-      const more = await seedDemoDreams(repo, new Date(2026, 11, 2, 18, 0, 0));
-      const demo = recordStats(repo.rows.map((r) => r.recordedAt), new Date(2026, 11, 3, 16, 30, 0));
-      return { got: [more, repo.rows.length, demo.streak], want: [2, 12, 8] };
-    },
-  },
-  {
-    key: 'D7',
-    title: '채운 것 중 다시 누른 날 것만 미확인 — 어제 것은 확인함',
-    run: async () => {
-      const repo = fakeRepo();
-      await seedDemoDreams(repo, new Date(2026, 10, 30, 14, 0, 0));
-      await seedDemoDreams(repo, new Date(2026, 11, 2, 18, 0, 0));
-      const added = repo.rows.slice(10);
-      return { got: added.map((r) => !!r.reviewedAt), want: [true, false] };
+      return { got: [n, SEED_DREAMS.length, s.streak, next.streak], want: [20, 20, 7, 7] };
     },
   },
   {
     key: 'D2',
-    title: '같은 날 두 번 눌러도 한 벌만 들어간다',
+    title: '다시 누르면 또 20건 — 지운 뒤에도 다시 넣을 수 있다(사용자 요청 #205)',
     run: async () => {
       const repo = fakeRepo();
       await seedDemoDreams(repo, NOW);
       const again = await seedDemoDreams(repo, NOW);
-      return { got: [again, repo.rows.length], want: [0, 10] };
+      return { got: [again, repo.rows.length], want: [20, 40] };
     },
   },
   {
@@ -87,22 +58,28 @@ const cases = [
   },
   {
     key: 'D4',
-    title: '검색 재료 — 「바다」 · 「고양이」 · 「할머니」가 두 건 이상, 「메모」로 시작하는 지울 기록 셋',
+    title: '검색 재료 — 「바다」 · 「고양이」 · 「할머니」가 두 건 이상, 「메모」로 시작하는 지울 기록 넷',
     run: async () => {
       const repo = fakeRepo();
       await seedDemoDreams(repo, NOW);
       const hit = (w) => repo.rows.filter((r) => `${r.title ?? ''} ${r.text ?? ''}`.includes(w)).length;
       const memo = repo.rows.filter((r) => (r.text ?? '').startsWith('메모')).length;
-      return { got: [hit('바다') >= 2, hit('고양이') >= 2, hit('할머니') >= 2, memo], want: [true, true, true, 3] };
+      return { got: [hit('바다') >= 2, hit('고양이') >= 2, hit('할머니') >= 2, memo], want: [true, true, true, 4] };
     },
   },
   {
     key: 'D5',
-    title: '모든 기록이 누른 시각보다 앞이다(저녁에 누르면 미래 시각이 없다)',
+    title: '모든 기록이 누른 시각보다 앞이다 — 아침 6시에 눌러도 미래 시각이 없다',
     run: async () => {
-      const repo = fakeRepo();
-      await seedDemoDreams(repo, NOW);
-      return { got: repo.rows.every((r) => new Date(r.recordedAt) < NOW), want: true };
+      const early = new Date(2026, 11, 2, 6, 0, 0);
+      const a = fakeRepo();
+      await seedDemoDreams(a, NOW);
+      const b = fakeRepo();
+      await seedDemoDreams(b, early);
+      return {
+        got: [a.rows.every((r) => new Date(r.recordedAt) < NOW), b.rows.every((r) => new Date(r.recordedAt) < early)],
+        want: [true, true],
+      };
     },
   },
 ];
