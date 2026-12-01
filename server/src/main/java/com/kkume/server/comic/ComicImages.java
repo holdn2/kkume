@@ -47,6 +47,26 @@ final class ComicImages {
 		return out;
 	}
 
+	/**
+	 * 회색조로 바꾼다(흑백 펜, 이슈 #207). 프롬프트로 흑백을 지시해도 모델이 인물 생김새 · 배경 문장의 색을 따라 칠하는 일이
+	 * 있어(운영 한 편의 37%가 뚜렷한 색) 결과를 서버가 보장한다. 밝기는 Rec.601 가중치. JPEG 은 RGB 그대로 둔다(세 채널 같은 값)
+	 */
+	static byte[] grayscale(byte[] image) {
+		BufferedImage src = read(image);
+		BufferedImage out = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_RGB);
+		for (int y = 0; y < src.getHeight(); y++) {
+			for (int x = 0; x < src.getWidth(); x++) {
+				int rgb = src.getRGB(x, y);
+				int r = (rgb >> 16) & 0xFF;
+				int g = (rgb >> 8) & 0xFF;
+				int b = rgb & 0xFF;
+				int l = Math.min(255, Math.round(0.299f * r + 0.587f * g + 0.114f * b));
+				out.setRGB(x, y, (l << 16) | (l << 8) | l);
+			}
+		}
+		return jpeg(out);
+	}
+
 	/** 왼쪽 위 · 오른쪽 위 · 왼쪽 아래 · 오른쪽 아래 순서 */
 	static byte[] grid(List<byte[]> panels) {
 		BufferedImage page = new BufferedImage(CELL * 2, CELL * 2, BufferedImage.TYPE_INT_RGB);

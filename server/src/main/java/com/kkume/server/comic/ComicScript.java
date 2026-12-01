@@ -121,6 +121,9 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 
 	private static final Pattern OBJECT = Pattern.compile("\\{[\\s\\S]*\\}");
 
+	static final String INK_ONLY = "Black and white only: grayscale ink lines and screentone shading, no color at all;"
+			+ " ignore every color named above and show those clothes and places only as shades of gray.";
+
 	private static final String NO_TEXT = "Absolutely no text, no letters, no speech bubbles anywhere.";
 
 	private static final String NO_TEXT_REMINDER =
@@ -144,7 +147,20 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 				"Character reference sheet: the characters stand side by side in one row on a plain white background,"
 						+ " full body, facing forward, evenly spaced, nothing else in the picture, no text, no labels.",
 				"From left to right: " + who + ".",
-				"Art style: " + styleText(style) + ".");
+				"Art style: " + styleText(style) + ".") + inkOnly(style);
+	}
+
+	/**
+	 * 흑백 펜이면 프롬프트 맨 끝에 붙여 위의 색 지시를 이긴다(이슈 #207). 인물 생김새({@code look})와 배경 문장은 대본이 색을
+	 * 넣어 쓰고(수채와 대본을 같이 쓴다), 그대로 실리면 모델이 그 색을 칠한다. 결과는 서버가 다시 회색조로 바꾼다
+	 * ({@link ComicImages#grayscale}) — 이 문장은 회색조로 바꿨을 때 탁하지 않게 처음부터 흑백 명암으로 그리게 하려는 것이다
+	 */
+	static String inkOnly(String style) {
+		return isInk(style) ? " " + INK_ONLY : "";
+	}
+
+	static boolean isInk(String style) {
+		return "ink".equals(style);
 	}
 
 	/**
@@ -186,7 +202,7 @@ public record ComicScript(List<Member> cast, List<Scene> scenes) {
 		lines.add("Art style: " + styleText(style) + ".");
 		lines.add("Scene: " + s.scene());
 		lines.add(NO_TEXT_REMINDER);
-		return String.join(" ", lines);
+		return String.join(" ", lines) + inkOnly(style);
 	}
 
 	private String look(String name) {

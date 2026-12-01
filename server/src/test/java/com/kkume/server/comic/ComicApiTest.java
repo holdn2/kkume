@@ -136,7 +136,11 @@ class ComicApiTest {
 	}
 
 	private String createId(Who who, String dreamId) throws Exception {
-		return JsonPath.read(json(create(who, dreamId, "학교 복도가 끝없이 길어졌다.", "soft").andExpect(status().isAccepted())),
+		return createId(who, dreamId, "soft");
+	}
+
+	private String createId(Who who, String dreamId, String style) throws Exception {
+		return JsonPath.read(json(create(who, dreamId, "학교 복도가 끝없이 길어졌다.", style).andExpect(status().isAccepted())),
 				"$.id");
 	}
 
@@ -236,6 +240,61 @@ class ComicApiTest {
 		create(this.me, dreamId(), "시험 날 펜이 없었다.", "ink").andExpect(status().isAccepted());
 		drain();
 		assertThat(this.ai.lastPrompt).contains("black and white ink manga style").doesNotContain("watercolor");
+	}
+
+	/** 색칠한 그림을 주는 모델 — 흑백 펜이면 서버가 회색조로 바꾸는지 본다(이슈 #207) */
+	private static byte[] colored() {
+		try {
+			java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(64, 64, java.awt.image.BufferedImage.TYPE_INT_RGB);
+			java.awt.Graphics2D g = image.createGraphics();
+			g.setColor(new java.awt.Color(230, 40, 40));
+			g.fillRect(0, 0, 64, 64);
+			g.dispose();
+			java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+			javax.imageio.ImageIO.write(image, "jpeg", out);
+			return out.toByteArray();
+		}
+		catch (java.io.IOException ex) {
+			throw new java.io.UncheckedIOException(ex);
+		}
+	}
+
+	/** 가운데 픽셀의 채도(최대 채널 - 최소 채널) */
+	private static int chroma(byte[] jpeg) throws Exception {
+		java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(jpeg));
+		java.awt.Color c = new java.awt.Color(image.getRGB(image.getWidth() / 2, image.getHeight() / 2));
+		return Math.max(c.getRed(), Math.max(c.getGreen(), c.getBlue())) - Math.min(c.getRed(), Math.min(c.getGreen(), c.getBlue()));
+	}
+
+	@Test
+	void 흑백_펜은_참조와_붙인_그림을_회색조로_바꾸고_프롬프트_끝에서_색을_막는다() throws Exception {
+		this.ai.references.clear();
+		for (int i = 0; i < 5; i++) {
+			this.ai.nextImage(ComicApiTest::colored);
+		}
+		String id = createId(this.me, dreamId(), "ink");
+		drain();
+
+		assertThat(this.ai.prompts.get(1)).endsWith(ComicScript.INK_ONLY);
+		assertThat(this.ai.lastPrompt).endsWith(ComicScript.INK_ONLY);
+		// 컷에 넣은 기준 그림 조각도 회색조 — 컬러 참조를 주면 컷이 색을 옮겨 온다
+		assertThat(this.ai.references).isNotEmpty();
+		for (byte[] ref : this.ai.references) {
+			assertThat(chroma(ref)).isLessThan(8);
+		}
+		assertThat(chroma(this.storage.get("comics/" + this.me.id() + "/" + id + "/grid.jpg"))).isLessThan(8);
+	}
+
+	@Test
+	void 수채는_색을_그대로_두고_흑백_지시를_붙이지_않는다() throws Exception {
+		for (int i = 0; i < 5; i++) {
+			this.ai.nextImage(ComicApiTest::colored);
+		}
+		String id = createId(this.me, dreamId(), "soft");
+		drain();
+
+		assertThat(this.ai.lastPrompt).doesNotContain(ComicScript.INK_ONLY);
+		assertThat(chroma(this.storage.get("comics/" + this.me.id() + "/" + id + "/grid.jpg"))).isGreaterThan(100);
 	}
 
 	@Test

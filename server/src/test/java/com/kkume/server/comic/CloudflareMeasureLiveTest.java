@@ -55,7 +55,8 @@ class CloudflareMeasureLiveTest {
 
 		for (String n : System.getenv().getOrDefault("KKUME_MEASURE", "1").split(",")) {
 			String[] dream = DREAMS.get(Integer.parseInt(n.strip()) - 1);
-			String style = dream[0];
+			// KKUME_STYLE 로 그림체를 바꿔 같은 꿈을 잴 수 있다(흑백 펜 확인, 이슈 #207)
+			String style = System.getenv().getOrDefault("KKUME_STYLE", dream[0]);
 			// 지난번 그림이 남아 이번 결과로 보이지 않게
 			Files.deleteIfExists(out.resolve(n.strip() + ".jpg"));
 			StringBuilder log = new StringBuilder();
@@ -81,7 +82,9 @@ class CloudflareMeasureLiveTest {
 			int people = script.cast().size();
 			ComicAi.Reply<byte[]> lineup = ai.draw(script.lineupPrompt(style), people > 1 ? 1024 : 512, 512, List.of());
 			neurons += ComicPricing.neurons(lineup.usage().usd()).doubleValue();
-			List<byte[]> pieces = ComicImages.split(lineup.value(), people);
+			// 일꾼과 같다 — 흑백 펜은 참조로 넣는 기준 그림부터 회색조
+			boolean ink = ComicScript.isInk(style);
+			List<byte[]> pieces = ComicImages.split(ink ? ComicImages.grayscale(lineup.value()) : lineup.value(), people);
 			List<byte[]> cells = new ArrayList<>();
 			for (int i = 0; i < ComicScript.PANELS; i++) {
 				ComicScript fixed = script;
@@ -106,7 +109,10 @@ class CloudflareMeasureLiveTest {
 					.append("  ").append(prompt).append('\n');
 				cells.add(cell.value());
 			}
-			Files.write(out.resolve(n.strip() + ".jpg"), ComicImages.grid(cells));
+			byte[] grid = ComicImages.grid(cells);
+			// 모델이 준 그대로(회색조 전)도 남겨 프롬프트만으로 얼마나 흑백인지 잰다
+			Files.write(out.resolve(n.strip() + "-raw.jpg"), grid);
+			Files.write(out.resolve(n.strip() + ".jpg"), ink ? ComicImages.grayscale(grid) : grid);
 			System.out.println(n + " 완료 " + String.format("%.1f", neurons) + "뉴런");
 			}
 			catch (RuntimeException ex) {

@@ -43,6 +43,9 @@ public class FakeComicAi implements ComicAi {
 
 	private final Deque<Supplier<byte[]>> images = new ArrayDeque<>();
 
+	/** 그림 호출에 넣은 참조 그림 전부(흑백 펜 회색조 확인, 이슈 #207) */
+	final List<byte[]> references = new java.util.concurrent.CopyOnWriteArrayList<>();
+
 	final AtomicInteger scriptCalls = new AtomicInteger();
 
 	final AtomicInteger drawCalls = new AtomicInteger();
@@ -88,6 +91,7 @@ public class FakeComicAi implements ComicAi {
 		this.lastPrompt = prompt;
 		this.prompts.add(prompt);
 		this.referenceCounts.add(references.size());
+		this.references.addAll(references);
 		this.sizes.add(width + "x" + height);
 		Supplier<byte[]> next = this.images.poll();
 		byte[] bytes = next == null ? IMAGE : next.get();

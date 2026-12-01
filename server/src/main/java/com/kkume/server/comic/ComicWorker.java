@@ -147,7 +147,9 @@ public class ComicWorker {
 		ComicAi.Reply<byte[]> lineup = draw(c, script.lineupPrompt(c.style()), people > 1 ? 2 * ComicImages.CELL : ComicImages.CELL,
 				ComicImages.CELL, List.of());
 		cost(c.id(), lineup.usage(), true, null);
-		List<byte[]> pieces = ComicImages.split(lineup.value(), people);
+		boolean ink = ComicScript.isInk(c.style());
+		// 흑백 펜은 참조로 넣는 기준 그림부터 회색조로 — 컬러 참조를 주면 컷이 그 색을 옮겨 온다(이슈 #207)
+		List<byte[]> pieces = ComicImages.split(ink ? ComicImages.grayscale(lineup.value()) : lineup.value(), people);
 
 		List<byte[]> cells = new ArrayList<>(ComicScript.PANELS);
 		for (int i = 0; i < ComicScript.PANELS; i++) {
@@ -159,7 +161,8 @@ public class ComicWorker {
 			cost(c.id(), cell.usage(), true, null);
 			cells.add(cell.value());
 		}
-		return ComicImages.grid(cells);
+		byte[] grid = ComicImages.grid(cells);
+		return ink ? ComicImages.grayscale(grid) : grid;
 	}
 
 	private boolean stillDrawing(Claimed c) {
