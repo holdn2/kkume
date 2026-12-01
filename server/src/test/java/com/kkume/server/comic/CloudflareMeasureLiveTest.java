@@ -59,6 +59,7 @@ class CloudflareMeasureLiveTest {
 			String style = System.getenv().getOrDefault("KKUME_STYLE", dream[0]);
 			// 지난번 그림이 남아 이번 결과로 보이지 않게
 			Files.deleteIfExists(out.resolve(n.strip() + ".jpg"));
+			Files.deleteIfExists(out.resolve(n.strip() + "-raw.jpg"));
 			StringBuilder log = new StringBuilder();
 			double neurons = 0;
 
