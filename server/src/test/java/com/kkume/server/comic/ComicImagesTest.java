@@ -40,6 +40,22 @@ class ComicImagesTest {
 				&& Math.abs(got.getBlue() - c.getBlue()) < 40;
 	}
 
+	/** 흑백 펜(이슈 #207) — 색은 밝기만 남고 세 채널이 같아진다 */
+	@Test
+	void 회색조로_바꾸면_색이_밝기만_남는다() throws Exception {
+		BufferedImage gray = read(ComicImages.grayscale(jpeg(300, 100, Color.RED, Color.WHITE, Color.BLUE)));
+		assertThat(gray.getWidth()).isEqualTo(300);
+		for (int x : new int[] { 50, 150, 250 }) {
+			Color c = new Color(gray.getRGB(x, 50));
+			assertThat(Math.abs(c.getRed() - c.getGreen())).isLessThan(6);
+			assertThat(Math.abs(c.getGreen() - c.getBlue())).isLessThan(6);
+		}
+		// 빨강(밝기 약 76) · 하양(255) · 파랑(약 29)
+		assertThat(new Color(gray.getRGB(50, 50)).getRed()).isBetween(60, 95);
+		assertThat(new Color(gray.getRGB(150, 50)).getRed()).isGreaterThan(240);
+		assertThat(new Color(gray.getRGB(250, 50)).getRed()).isBetween(15, 45);
+	}
+
 	@Test
 	void 기준_그림을_인물_수만큼_같은_너비로_세로로_자른다() throws Exception {
 		List<byte[]> parts = ComicImages.split(jpeg(1024, 512, Color.RED, Color.GREEN, Color.BLUE), 3);
