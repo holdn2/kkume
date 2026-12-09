@@ -220,7 +220,7 @@ sudo mount /var/lib/kkume-db
 전부 `explicitDeny` 로 나오니, S3 가 막혔다고 오해하지 않는다.
 
 ```bash
-BUCKET=kkume-audio-341860778310     # 버킷 이름은 전 세계에서 유일해야 해서 계정 번호를 붙였다
+BUCKET=kkume-audio-<계정 번호>     # 버킷 이름은 전 세계에서 유일해야 해서 계정 번호를 붙였다
 
 aws s3api create-bucket --bucket "$BUCKET" --region ap-southeast-2 \
   --create-bucket-configuration LocationConstraint=ap-southeast-2
@@ -239,12 +239,12 @@ aws s3api put-bucket-encryption --bucket "$BUCKET" \
   "Statement": [
     { "Effect": "Allow",
       "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
-      "Resource": ["arn:aws:s3:::kkume-audio-341860778310/audio/*",
-                   "arn:aws:s3:::kkume-audio-341860778310/comics/*",
-                   "arn:aws:s3:::kkume-audio-341860778310/posts/*"] },
+      "Resource": ["arn:aws:s3:::kkume-audio-<계정 번호>/audio/*",
+                   "arn:aws:s3:::kkume-audio-<계정 번호>/comics/*",
+                   "arn:aws:s3:::kkume-audio-<계정 번호>/posts/*"] },
     { "Effect": "Allow",
       "Action": "s3:ListBucket",
-      "Resource": "arn:aws:s3:::kkume-audio-341860778310" }
+      "Resource": "arn:aws:s3:::kkume-audio-<계정 번호>" }
   ]
 }
 ```
@@ -314,7 +314,7 @@ Docker 기본값(json-file)은 크기 제한이 없고, **Caddy 는 배포 때 �
 ### 5-5. DB 백업(매일 · 1일 보관)
 
 RDS 의 자동 백업이 없어졌으므로 `./db-backup.sh` 가 설치한 systemd 타이머가 **매일 04:30(KST)** `pg_dump -Fc` 를
-`s3://kkume-audio-341860778310/backup/` 에 올린다(AES256). **배포할 때마다 `ec2-run.sh` 도 직전에 한 번 뜬다**(`-pre-deploy`) —
+`s3://kkume-audio-<계정 번호>/backup/` 에 올린다(AES256). **배포할 때마다 `ec2-run.sh` 도 직전에 한 번 뜬다**(`-pre-deploy`) —
 RDS 때의 "배포 전 수동 스냅숏"을 대신한다. 백업이 실패하면 배포하지 않는다.
 
 - **보관 1일** — 처리방침의 "자동 백업 1일"(070)이다. 지난 것은 **매시 정각** `kkume-db-backup-expire.timer` 가 지운다 —
@@ -328,7 +328,7 @@ RDS 때의 "배포 전 수동 스냅숏"을 대신한다. 백업이 실패하면
 **복원**(2026-10-10 시험 통과 — 행 수 전부 일치):
 
 ```bash
-aws s3 cp s3://kkume-audio-341860778310/backup/<파일> /var/lib/kkume-db/restore.dump
+aws s3 cp s3://kkume-audio-<계정 번호>/backup/<파일> /var/lib/kkume-db/restore.dump
 sudo docker exec -i kkume-db pg_restore -U kkume -d kkume --clean --if-exists --no-owner --no-acl < /var/lib/kkume-db/restore.dump
 sudo rm /var/lib/kkume-db/restore.dump
 ```
@@ -441,10 +441,10 @@ cd server/deploy
 | 자원 | 값 |
 | --- | --- |
 | 리전 | `ap-southeast-2` |
-| ECR | `341860778310.dkr.ecr.ap-southeast-2.amazonaws.com/kkume-server` |
+| ECR | `<계정 번호>.dkr.ecr.ap-southeast-2.amazonaws.com/kkume-server` |
 | 보안그룹 | `kkume-server-sg` — **443만 공개**. 22 는 상시 규칙 없음(2026-10-07에 지움) — 쓸 때만 그때 IP 로 열고 닫는다. 80은 2026-09-17에 닫음 |
 | HTTPS | `https://13.239.58.251.nip.io` — Caddy `2.11.4`, Let's Encrypt, 메모리 상한 128m |
-| 오디오 버킷 | `kkume-audio-341860778310` — 시드니, 공개 차단 4개 전부, AES256, ACL 비활성(2026-09-17) |
+| 오디오 버킷 | `kkume-audio-<계정 번호>` — 시드니, 공개 차단 4개 전부, AES256, ACL 비활성(2026-09-17) |
 | EC2 역할의 버킷 권한 | `kkume-ec2-ecr` 인라인 `kkume-audio` — `audio/*` · `comics/*` · `posts/*` 읽기·쓰기·삭제 + 버킷 목록. **그 밖에는 쓰지 못한다** |
 | 배포 사용자의 버킷 권한 | `kkume-deploy` 인라인 `kkume-audio-bucket-admin` — 이 버킷의 생성·설정만. **파일은 읽고 쓰지 못한다** |
 | 신고 알림 | SNS `kkume-reports`(시드니) → 메일 구독 `yoocy01@gmail.com`(2026-10-07) |
@@ -455,13 +455,13 @@ cd server/deploy
 | 인스턴스 | `t3.micro`, Amazon Linux 2023, 루트 EBS 8GiB(암호화 안 됨) |
 | DB | 컨테이너 `kkume-db` — PostgreSQL 17.11, 메모리 상한 192m, 포트 없음(`kkume-net`), 데이터 `/var/lib/kkume-db/data` |
 | DB 볼륨 | EBS `kkume-db-data`(`vol-0d7b7acfdc57b4d78`) — gp3 2GiB, **암호화 켬**, `/var/lib/kkume-db`(fstab `nofail`) |
-| DB 백업 | systemd `kkume-db-backup.timer` 매일 04:30 KST + 배포 직전 → `s3://kkume-audio-341860778310/backup/`, 1일 보관(`kkume-db-backup-expire.timer` 가 매시 지움) |
+| DB 백업 | systemd `kkume-db-backup.timer` 매일 04:30 KST + 배포 직전 → `s3://kkume-audio-<계정 번호>/backup/`, 1일 보관(`kkume-db-backup-expire.timer` 가 매시 지움) |
 | EC2 역할의 백업 권한 | `kkume-ec2-ecr` 인라인 `kkume-db-backup` — `backup/*` 쓰기 · 읽기 · 지우기만 |
 | RDS(옛) | `kkume-db` db.t3.micro — **2026-10-10 부터 쓰지 않음, 사용자 확인 뒤 삭제 예정**. `.env` 의 `RDS_HOST` 가 그 주소 — 되돌리려면 `DB_HOST` 를 그 값으로 |
 
 **SSH 인바운드는 상시로 두지 않는다.** 쓸 때 지금 IP 로 열고, 끝나면 그 규칙을 회수한다(`moderate.sh` 는 이것을 스스로 한다).
 
-> **IP 는 눈으로 옮겨 적지 않는다.** 2026-09-14 에 `210.106.232.208` 을 `.20` 으로 잘못 읽어
+> **IP 는 눈으로 옮겨 적지 않는다.** 2026-09-14 에 내 IP 의 끝자리 `.208` 을 `.20` 으로 잘못 읽어
 > 남의 IP 에 SSH 를 연 적이 있다. 명령 안에서 `checkip` 결과를 그대로 쓰고, 옛 규칙은 회수한다.
 
 ```bash
